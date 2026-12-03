@@ -68,6 +68,7 @@ def init_db() -> None:
                     content TEXT NOT NULL DEFAULT '',
                     category TEXT NOT NULL DEFAULT '未分类',
                     thumbnail TEXT NOT NULL DEFAULT '',
+                    group_id INTEGER,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
@@ -75,6 +76,40 @@ def init_db() -> None:
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_prompts_category ON prompts(category)"
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS prompt_groups (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    thumbnail TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(category, name)
+                )
+                """
+            )
+
+            # 老数据库缺少 group_id 列时补上
+            columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(prompts)").fetchall()
+            }
+            if "group_id" not in columns:
+                conn.execute("ALTER TABLE prompts ADD COLUMN group_id INTEGER")
+
+            # 老数据库的分组表缺少 thumbnail 列时补上
+            group_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(prompt_groups)").fetchall()
+            }
+            if "thumbnail" not in group_columns:
+                conn.execute(
+                    "ALTER TABLE prompt_groups ADD COLUMN thumbnail TEXT NOT NULL DEFAULT ''"
+                )
+
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_prompts_group ON prompts(group_id)"
             )
             conn.commit()
         finally:
@@ -91,22 +126,47 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
     return {key: row[key] for key in row.keys()}
 
 
+def _ensure_group(conn: sqlite3.Connection, category: str, name: str) -> int | None:
+    """按「分类 + 组名」查找分组，不存在则创建，返回分组 ID。"""
+    name = (name or "").strip()
+    if not name:
+        return None
+
+    category = category or DEFAULT_CATEGORY
+    row = conn.execute(
+        "SELECT id FROM prompt_groups WHERE category = ? AND name = ?",
+        (category, name),
+    ).fetchone()
+    if row:
+        return row["id"]
+
+    cursor = conn.execute(
+        "INSERT INTO prompt_groups (category, name, created_at) VALUES (?, ?, ?)",
+        (category, name, _now()),
+    )
+    return cursor.lastrowid
+
+
 def list_prompts(category: str | None = None, keyword: str | None = None) -> list[dict]:
     init_db()
 
-    sql = "SELECT * FROM prompts WHERE 1=1"
+    sql = (
+        "SELECT p.*, g.name AS group_name "
+        "FROM prompts p LEFT JOIN prompt_groups g ON g.id = p.group_id "
+        "WHERE 1=1"
+    )
     params: list = []
 
     if category:
-        sql += " AND category = ?"
+        sql += " AND p.category = ?"
         params.append(category)
 
     if keyword:
-        sql += " AND (title LIKE ? OR content LIKE ?)"
+        sql += " AND (p.title LIKE ? OR p.content LIKE ?)"
         like = f"%{keyword}%"
         params.extend([like, like])
 
-    sql += " ORDER BY updated_at DESC, id DESC"
+    sql += " ORDER BY p.updated_at DESC, p.id DESC"
 
     conn = _connect()
     try:
@@ -121,28 +181,45 @@ def get_prompt(prompt_id: int) -> dict | None:
 
     conn = _connect()
     try:
-        row = conn.execute("SELECT * FROM prompts WHERE id = ?", (prompt_id,)).fetchone()
+        row = conn.execute(
+            "SELECT p.*, g.name AS group_name "
+            "FROM prompts p LEFT JOIN prompt_groups g ON g.id = p.group_id "
+            "WHERE p.id = ?",
+            (prompt_id,),
+        ).fetchone()
         return _row_to_dict(row) if row else None
     finally:
         conn.close()
 
 
-def create_prompt(title: str, content: str, category: str, thumbnail: str) -> dict:
+def create_prompt(
+    title: str,
+    content: str,
+    category: str,
+    thumbnail: str,
+    group_name: str = "",
+) -> dict:
     init_db()
 
     now = _now()
+    category = category or DEFAULT_CATEGORY
     conn = _connect()
     try:
+        group_id = _ensure_group(conn, category, group_name)
         cursor = conn.execute(
             """
-            INSERT INTO prompts (title, content, category, thumbnail, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO prompts
+                (title, content, category, thumbnail, group_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (title, content, category or DEFAULT_CATEGORY, thumbnail or "", now, now),
+            (title, content, category, thumbnail or "", group_id, now, now),
         )
         conn.commit()
         row = conn.execute(
-            "SELECT * FROM prompts WHERE id = ?", (cursor.lastrowid,)
+            "SELECT p.*, g.name AS group_name "
+            "FROM prompts p LEFT JOIN prompt_groups g ON g.id = p.group_id "
+            "WHERE p.id = ?",
+            (cursor.lastrowid,),
         ).fetchone()
         return _row_to_dict(row)
     finally:
@@ -150,10 +227,16 @@ def create_prompt(title: str, content: str, category: str, thumbnail: str) -> di
 
 
 def update_prompt(
-    prompt_id: int, title: str, content: str, category: str, thumbnail: str
+    prompt_id: int,
+    title: str,
+    content: str,
+    category: str,
+    thumbnail: str,
+    group_name: str = "",
 ) -> dict | None:
     init_db()
 
+    category = category or DEFAULT_CATEGORY
     conn = _connect()
     try:
         exists = conn.execute(
@@ -162,24 +245,22 @@ def update_prompt(
         if not exists:
             return None
 
+        group_id = _ensure_group(conn, category, group_name)
         conn.execute(
             """
             UPDATE prompts
-            SET title = ?, content = ?, category = ?, thumbnail = ?, updated_at = ?
+            SET title = ?, content = ?, category = ?, thumbnail = ?,
+                group_id = ?, updated_at = ?
             WHERE id = ?
             """,
-            (
-                title,
-                content,
-                category or DEFAULT_CATEGORY,
-                thumbnail or "",
-                _now(),
-                prompt_id,
-            ),
+            (title, content, category, thumbnail or "", group_id, _now(), prompt_id),
         )
         conn.commit()
         row = conn.execute(
-            "SELECT * FROM prompts WHERE id = ?", (prompt_id,)
+            "SELECT p.*, g.name AS group_name "
+            "FROM prompts p LEFT JOIN prompt_groups g ON g.id = p.group_id "
+            "WHERE p.id = ?",
+            (prompt_id,),
         ).fetchone()
         return _row_to_dict(row)
     finally:
@@ -194,6 +275,115 @@ def delete_prompt(prompt_id: int) -> bool:
         cursor = conn.execute("DELETE FROM prompts WHERE id = ?", (prompt_id,))
         conn.commit()
         return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def list_groups(category: str | None = None) -> list[dict]:
+    init_db()
+
+    sql = (
+        "SELECT g.id, g.category, g.name, g.thumbnail, COUNT(p.id) AS count "
+        "FROM prompt_groups g LEFT JOIN prompts p ON p.group_id = g.id"
+    )
+    params: list = []
+    if category:
+        sql += " WHERE g.category = ?"
+        params.append(category)
+
+    sql += " GROUP BY g.id, g.category, g.name, g.thumbnail ORDER BY g.name COLLATE NOCASE"
+
+    conn = _connect()
+    try:
+        rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def create_group(category: str, name: str, thumbnail: str = "") -> dict | None:
+    """新建分组；同分类下重名时返回 None。"""
+    init_db()
+
+    category = category or DEFAULT_CATEGORY
+    conn = _connect()
+    try:
+        try:
+            cursor = conn.execute(
+                "INSERT INTO prompt_groups (category, name, thumbnail, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (category, name, thumbnail or "", _now()),
+            )
+        except sqlite3.IntegrityError:
+            return None
+        conn.commit()
+        return {
+            "id": cursor.lastrowid,
+            "category": category,
+            "name": name,
+            "thumbnail": thumbnail or "",
+        }
+    finally:
+        conn.close()
+
+
+def update_group(
+    group_id: int,
+    name: str | None = None,
+    thumbnail: str | None = None,
+) -> tuple[str, dict | None]:
+    """更新分组名称或缩略图，返回 (状态, 分组)，状态为 ok / missing / duplicate。"""
+    init_db()
+
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT id, category, name, thumbnail FROM prompt_groups WHERE id = ?",
+            (group_id,),
+        ).fetchone()
+        if not row:
+            return "missing", None
+
+        new_name = row["name"] if name is None else name
+        new_thumbnail = row["thumbnail"] if thumbnail is None else thumbnail
+
+        try:
+            conn.execute(
+                "UPDATE prompt_groups SET name = ?, thumbnail = ? WHERE id = ?",
+                (new_name, new_thumbnail, group_id),
+            )
+        except sqlite3.IntegrityError:
+            return "duplicate", None
+
+        conn.commit()
+        return "ok", {
+            "id": group_id,
+            "category": row["category"],
+            "name": new_name,
+            "thumbnail": new_thumbnail,
+        }
+    finally:
+        conn.close()
+
+
+def delete_group(group_id: int) -> bool:
+    """删除分组，组内提示词转为未分组。"""
+    init_db()
+
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT id FROM prompt_groups WHERE id = ?", (group_id,)
+        ).fetchone()
+        if not row:
+            return False
+
+        conn.execute(
+            "UPDATE prompts SET group_id = NULL WHERE group_id = ?", (group_id,)
+        )
+        conn.execute("DELETE FROM prompt_groups WHERE id = ?", (group_id,))
+        conn.commit()
+        return True
     finally:
         conn.close()
 

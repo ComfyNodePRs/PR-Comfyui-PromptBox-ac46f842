@@ -3,6 +3,7 @@ import { api } from "../../scripts/api.js";
 
 const NODE_TYPE = "PromptBox";
 const API_BASE = "/prompt_box";
+const DEFAULT_CATEGORY = "未分类";
 const CSS_HREF = new URL("./prompt_box.css", import.meta.url).href;
 
 function ensureStyles() {
@@ -71,19 +72,27 @@ function setupNode(node) {
     category: "",
     prompts: [],
     categories: [],
+    groups: [],
+    collapsed: new Set(),
     selectedId: Number(idWidget?.value || 0) || 0,
     editingId: null,
     thumbUrl: "",
+    editingGroupId: null,
+    groupThumbUrl: "",
   };
-
-  const datalistId = `pb-category-list-${Math.random().toString(36).slice(2, 8)}`;
 
   const root = document.createElement("div");
   root.className = "pb-root";
   root.innerHTML = `
     <div class="pb-toolbar">
       <input class="pb-search" type="search" placeholder="搜索标题或内容…" />
-      <select class="pb-category-filter"></select>
+      <div class="pb-category-filter pb-filter">
+        <button class="pb-filter-btn pb-category-btn" type="button">
+          <span class="pb-filter-label">全部分类</span>
+          <span class="pb-filter-arrow">▾</span>
+        </button>
+        <div class="pb-filter-menu" hidden></div>
+      </div>
       <button class="pb-btn pb-refresh" type="button">刷新</button>
       <button class="pb-btn pb-primary pb-add" type="button">+ 新增</button>
     </div>
@@ -102,7 +111,10 @@ function setupNode(node) {
         <span>分类</span>
         <input class="pb-input-category" type="text" placeholder="如：人物 / 风景 / 风格" />
       </label>
-      <datalist class="pb-category-list"></datalist>
+      <label class="pb-field">
+        <span>分组</span>
+        <input class="pb-input-group" type="text" placeholder="选择或输入分组名，可留空" />
+      </label>
       <label class="pb-field">
         <span>提示词内容</span>
         <textarea class="pb-input-content" rows="4" placeholder="输入提示词内容…"></textarea>
@@ -120,14 +132,35 @@ function setupNode(node) {
         <button class="pb-btn pb-cancel" type="button">取消</button>
       </div>
     </div>
+    <div class="pb-editor pb-group-editor" hidden>
+      <div class="pb-editor-head">
+        <span class="pb-editor-title">编辑分组</span>
+        <button class="pb-btn pb-group-editor-close" type="button">×</button>
+      </div>
+      <label class="pb-field">
+        <span>分组名称</span>
+        <input class="pb-group-name-input" type="text" placeholder="分组名称" />
+      </label>
+      <label class="pb-field">
+        <span>缩略图</span>
+        <div class="pb-thumb-edit">
+          <div class="pb-group-thumb-preview pb-thumb-preview"></div>
+          <input class="pb-group-thumb-url pb-input-thumb-url" type="text" placeholder="图片 URL，或选择下方文件上传" />
+        </div>
+        <input class="pb-group-thumb-file pb-input-thumb-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+      </label>
+      <div class="pb-editor-actions">
+        <button class="pb-btn pb-primary pb-group-save" type="button">保存</button>
+        <button class="pb-btn pb-group-cancel" type="button">取消</button>
+      </div>
+    </div>
   `;
-
-  root.querySelector(".pb-input-category").setAttribute("list", datalistId);
-  root.querySelector(".pb-category-list").id = datalistId;
 
   const els = {
     search: root.querySelector(".pb-search"),
-    categoryFilter: root.querySelector(".pb-category-filter"),
+    categoryBtn: root.querySelector(".pb-category-btn"),
+    categoryLabel: root.querySelector(".pb-filter-label"),
+    categoryMenu: root.querySelector(".pb-filter-menu"),
     refresh: root.querySelector(".pb-refresh"),
     add: root.querySelector(".pb-add"),
     status: root.querySelector(".pb-status"),
@@ -137,13 +170,21 @@ function setupNode(node) {
     editorClose: root.querySelector(".pb-editor-close"),
     inputTitle: root.querySelector(".pb-input-title"),
     inputCategory: root.querySelector(".pb-input-category"),
-    categoryList: root.querySelector(".pb-category-list"),
+    inputGroup: root.querySelector(".pb-input-group"),
     inputContent: root.querySelector(".pb-input-content"),
     inputThumbUrl: root.querySelector(".pb-input-thumb-url"),
     inputThumbFile: root.querySelector(".pb-input-thumb-file"),
     thumbPreview: root.querySelector(".pb-thumb-preview"),
     save: root.querySelector(".pb-save"),
     cancel: root.querySelector(".pb-cancel"),
+    groupEditor: root.querySelector(".pb-group-editor"),
+    groupEditorClose: root.querySelector(".pb-group-editor-close"),
+    groupNameInput: root.querySelector(".pb-group-name-input"),
+    groupThumbUrl: root.querySelector(".pb-group-thumb-url"),
+    groupThumbFile: root.querySelector(".pb-group-thumb-file"),
+    groupThumbPreview: root.querySelector(".pb-group-thumb-preview"),
+    groupSave: root.querySelector(".pb-group-save"),
+    groupCancel: root.querySelector(".pb-group-cancel"),
   };
 
   function setStatus(message) {
@@ -154,6 +195,12 @@ function setupNode(node) {
     const selected = Number(state.selectedId) || 0;
     els.list.querySelectorAll(".pb-card").forEach((card) => {
       card.classList.toggle("pb-selected", Number(card.dataset.id) === selected);
+    });
+    els.list.querySelectorAll(".pb-group").forEach((group) => {
+      group.classList.toggle(
+        "pb-selected",
+        Boolean(group.querySelector(".pb-card.pb-selected"))
+      );
     });
   }
 
@@ -166,28 +213,107 @@ function setupNode(node) {
   }
 
   function renderCategories() {
-    els.categoryFilter.innerHTML = "";
+    const current = state.category || "";
+    els.categoryLabel.textContent = current || "全部分类";
 
-    const all = document.createElement("option");
-    all.value = "";
-    all.textContent = "全部分类";
-    els.categoryFilter.appendChild(all);
+    const options = [
+      { value: "", text: "全部分类" },
+      ...state.categories.map((item) => ({
+        value: item.category,
+        text: `${item.category} (${item.count})`,
+      })),
+    ];
 
-    for (const item of state.categories) {
-      const option = document.createElement("option");
-      option.value = item.category;
-      option.textContent = `${item.category} (${item.count})`;
-      els.categoryFilter.appendChild(option);
-    }
-    els.categoryFilter.value = state.category;
-
-    els.categoryList.innerHTML = "";
-    for (const item of state.categories) {
-      const option = document.createElement("option");
-      option.value = item.category;
-      els.categoryList.appendChild(option);
+    els.categoryMenu.innerHTML = "";
+    for (const option of options) {
+      const item = document.createElement("div");
+      item.className = "pb-filter-item";
+      if (option.value === current) item.classList.add("pb-filter-item-active");
+      item.textContent = option.text;
+      item.title = option.text;
+      item.addEventListener("click", () => {
+        state.category = option.value;
+        els.categoryMenu.hidden = true;
+        loadAll();
+      });
+      els.categoryMenu.appendChild(item);
     }
   }
+
+  function attachSuggestions(input, getOptions) {
+    const box = document.createElement("div");
+    box.className = "pb-suggest";
+    box.hidden = true;
+    input.parentElement.classList.add("pb-field-suggest");
+    input.parentElement.appendChild(box);
+
+    const render = () => {
+      const keyword = input.value.trim().toLowerCase();
+      const options = getOptions().filter((raw) => {
+        const label = typeof raw === "string" ? raw : raw.label;
+        const value = typeof raw === "string" ? raw : raw.value;
+        if (!keyword) return true;
+        return (
+          label.toLowerCase().includes(keyword) ||
+          value.toLowerCase().includes(keyword)
+        );
+      });
+
+      box.innerHTML = "";
+      if (!options.length) {
+        box.hidden = true;
+        return;
+      }
+
+      for (const raw of options.slice(0, 50)) {
+        const option =
+          typeof raw === "string" ? { value: raw, label: raw } : raw;
+        const item = document.createElement("div");
+        item.className = "pb-suggest-item";
+        item.textContent = option.label;
+        item.title = option.label;
+        item.addEventListener("mousedown", (event) => {
+          event.preventDefault();
+          if (option.onPick) {
+            option.onPick();
+          } else {
+            input.value = option.value;
+          }
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          box.hidden = true;
+        });
+        item.addEventListener("click", (event) => event.preventDefault());
+        box.appendChild(item);
+      }
+      box.hidden = false;
+    };
+
+    input.addEventListener("focus", render);
+    input.addEventListener("input", render);
+    input.addEventListener("blur", () => {
+      window.setTimeout(() => {
+        box.hidden = true;
+      }, 100);
+    });
+  }
+
+  attachSuggestions(els.inputCategory, () =>
+    state.categories.map((item) => item.category)
+  );
+  attachSuggestions(els.inputGroup, () => {
+    const typedCategory = els.inputCategory.value.trim();
+    const groups = typedCategory
+      ? state.groups.filter((group) => group.category === typedCategory)
+      : state.groups;
+    return groups.map((group) => ({
+      value: group.name,
+      label: typedCategory ? group.name : `${group.category} / ${group.name}`,
+      onPick: () => {
+        els.inputCategory.value = group.category;
+        els.inputGroup.value = group.name;
+      },
+    }));
+  });
 
   function buildCard(prompt) {
     const card = document.createElement("div");
@@ -220,16 +346,12 @@ function setupNode(node) {
     title.textContent = prompt.title || "(无标题)";
     title.title = prompt.title || "";
 
-    const category = document.createElement("span");
-    category.className = "pb-card-cat";
-    category.textContent = prompt.category || "未分类";
-
     const content = document.createElement("div");
     content.className = "pb-card-content";
     content.textContent = prompt.content || "";
     content.title = prompt.content || "";
 
-    info.append(title, category, content);
+    info.append(title, content);
 
     card.title = "点击选中";
     card.addEventListener("click", () => applySelection(prompt.id, prompt.content));
@@ -243,6 +365,181 @@ function setupNode(node) {
 
     card.append(thumb, info, actions);
     return card;
+  }
+
+  function buildSection(section) {
+    const wrap = document.createElement("div");
+    wrap.className = "pb-group";
+
+    const head = document.createElement("div");
+    head.className = "pb-group-head";
+
+    const arrow = document.createElement("span");
+    arrow.className = "pb-group-arrow";
+    arrow.textContent = state.collapsed.has(section.key) ? "▸" : "▾";
+
+    const groupThumb = document.createElement("span");
+    groupThumb.className = "pb-group-thumb";
+    const group = state.groups.find((item) => item.id === section.groupId);
+    const groupThumbSrc = resolveThumb(group?.thumbnail);
+    const groupInitial = (section.title || "组").slice(0, 1);
+    if (groupThumbSrc) {
+      const img = document.createElement("img");
+      img.src = groupThumbSrc;
+      img.alt = section.title;
+      img.loading = "lazy";
+      img.addEventListener("error", () => {
+        img.remove();
+        groupThumb.textContent = groupInitial;
+      });
+      groupThumb.appendChild(img);
+    } else {
+      groupThumb.textContent = groupInitial;
+    }
+
+    const name = document.createElement("span");
+    name.className = "pb-group-name";
+    name.textContent = section.title;
+    name.title = section.title;
+
+    const category = document.createElement("span");
+    category.className = "pb-group-cat";
+    category.textContent = section.category;
+
+    const count = document.createElement("span");
+    count.className = "pb-group-count";
+    count.textContent = String(section.prompts.length);
+
+    head.append(arrow, groupThumb, name, category, count);
+
+    if (section.groupId) {
+      const groupActions = document.createElement("div");
+      groupActions.className = "pb-group-actions";
+      groupActions.append(
+        makeButton("编辑", "", () => openGroupEditor(section)),
+        makeButton("删除", "pb-danger", () => removeGroup(section))
+      );
+      head.appendChild(groupActions);
+    }
+
+    const body = document.createElement("div");
+    body.className = "pb-group-body";
+    body.hidden = state.collapsed.has(section.key);
+    for (const prompt of section.prompts) {
+      body.appendChild(buildCard(prompt));
+    }
+
+    head.addEventListener("click", () => {
+      const collapsed = state.collapsed.has(section.key);
+      if (collapsed) {
+        state.collapsed.delete(section.key);
+      } else {
+        state.collapsed.add(section.key);
+      }
+      body.hidden = !collapsed;
+      arrow.textContent = collapsed ? "▾" : "▸";
+    });
+
+    wrap.append(head, body);
+    return wrap;
+  }
+
+  function renderGroupThumbPreview() {
+    els.groupThumbPreview.innerHTML = "";
+    if (!state.groupThumbUrl) {
+      els.groupThumbPreview.textContent = "无图";
+      return;
+    }
+    const img = document.createElement("img");
+    img.src = state.groupThumbUrl;
+    img.alt = "分组缩略图预览";
+    img.addEventListener("error", () => {
+      els.groupThumbPreview.textContent = "失效";
+    });
+    els.groupThumbPreview.appendChild(img);
+  }
+
+  function openGroupEditor(section) {
+    const group = state.groups.find((item) => item.id === section.groupId);
+    state.editingGroupId = section.groupId;
+    state.groupThumbUrl = resolveThumb(group?.thumbnail);
+    els.groupNameInput.value = section.title;
+    els.groupThumbUrl.value = state.groupThumbUrl;
+    els.groupThumbFile.value = "";
+    renderGroupThumbPreview();
+    setStatus("");
+    els.groupEditor.hidden = false;
+    els.groupNameInput.focus();
+  }
+
+  function closeGroupEditor() {
+    els.groupEditor.hidden = true;
+    state.editingGroupId = null;
+    state.groupThumbUrl = "";
+    setStatus("");
+  }
+
+  async function uploadGroupThumbnail(file) {
+    if (!file) return;
+
+    const form = new FormData();
+    form.append("file", file);
+    setStatus("上传中…");
+
+    try {
+      const result = await requestJson(`${API_BASE}/upload`, {
+        method: "POST",
+        body: form,
+      });
+      state.groupThumbUrl = result.url || "";
+      els.groupThumbUrl.value = state.groupThumbUrl;
+      renderGroupThumbPreview();
+      setStatus("");
+    } catch (error) {
+      setStatus(error.message);
+    }
+  }
+
+  async function saveGroupEditor() {
+    const name = els.groupNameInput.value.trim();
+    if (!name) {
+      setStatus("分组名称不能为空");
+      return;
+    }
+
+    const groupId = state.editingGroupId;
+    if (!groupId) return;
+
+    els.groupSave.disabled = true;
+    try {
+      await requestJson(`${API_BASE}/groups/${groupId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, thumbnail: state.groupThumbUrl }),
+      });
+      closeGroupEditor();
+      await loadAll();
+    } catch (error) {
+      setStatus(error.message);
+    } finally {
+      els.groupSave.disabled = false;
+    }
+  }
+
+  async function removeGroup(section) {
+    const ok = window.confirm(
+      `确定删除分组「${section.title}」？\n组内提示词会保留，但变为未分组。`
+    );
+    if (!ok) return;
+
+    try {
+      await requestJson(`${API_BASE}/groups/${section.groupId}`, {
+        method: "DELETE",
+      });
+      await loadAll();
+    } catch (error) {
+      setStatus(error.message);
+    }
   }
 
   function renderList() {
@@ -259,9 +556,31 @@ function setupNode(node) {
       return;
     }
 
-    const fragment = document.createDocumentFragment();
+    const sections = new Map();
     for (const prompt of state.prompts) {
-      fragment.appendChild(buildCard(prompt));
+      const key = prompt.group_id
+        ? `g${prompt.group_id}`
+        : `u:${prompt.category || DEFAULT_CATEGORY}`;
+      let section = sections.get(key);
+      if (!section) {
+        section = {
+          key,
+          groupId: prompt.group_id || 0,
+          title: prompt.group_name || "未分组",
+          category: prompt.category || DEFAULT_CATEGORY,
+          prompts: [],
+        };
+        sections.set(key, section);
+      }
+      section.prompts.push(prompt);
+    }
+
+    const ordered = [...sections.values()];
+    ordered.sort((a, b) => (a.groupId ? 0 : 1) - (b.groupId ? 0 : 1));
+
+    const fragment = document.createDocumentFragment();
+    for (const section of ordered) {
+      fragment.appendChild(buildSection(section));
     }
     els.list.appendChild(fragment);
     updateSelectionUI();
@@ -288,6 +607,7 @@ function setupNode(node) {
     els.editorTitle.textContent = prompt ? "编辑提示词" : "新增提示词";
     els.inputTitle.value = prompt?.title || "";
     els.inputCategory.value = prompt?.category || "";
+    els.inputGroup.value = prompt?.group_name || "";
     els.inputContent.value = prompt?.content || "";
     els.inputThumbUrl.value = state.thumbUrl;
     els.inputThumbFile.value = "";
@@ -311,12 +631,14 @@ function setupNode(node) {
     const query = params.toString();
 
     try {
-      const [listResult, categoryResult] = await Promise.all([
+      const [listResult, categoryResult, groupResult] = await Promise.all([
         requestJson(`${API_BASE}/prompts${query ? `?${query}` : ""}`),
         requestJson(`${API_BASE}/categories`),
+        requestJson(`${API_BASE}/groups`),
       ]);
       state.prompts = listResult.prompts || [];
       state.categories = categoryResult.categories || [];
+      state.groups = groupResult.groups || [];
       setStatus("");
     } catch (error) {
       setStatus(`加载失败：${error.message}`);
@@ -337,6 +659,7 @@ function setupNode(node) {
     const payload = {
       title: els.inputTitle.value.trim(),
       category: els.inputCategory.value.trim(),
+      group_name: els.inputGroup.value.trim(),
       content,
       thumbnail: state.thumbUrl,
     };
@@ -410,9 +733,32 @@ function setupNode(node) {
     }, 250);
   });
 
-  els.categoryFilter.addEventListener("change", () => {
-    state.category = els.categoryFilter.value;
-    loadAll();
+  els.categoryBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    els.categoryMenu.hidden = !els.categoryMenu.hidden;
+  });
+
+  root.addEventListener("click", (event) => {
+    if (
+      !els.categoryMenu.hidden &&
+      !els.categoryBtn.contains(event.target) &&
+      !els.categoryMenu.contains(event.target)
+    ) {
+      els.categoryMenu.hidden = true;
+    }
+  });
+
+  els.inputCategory.addEventListener("input", () => {
+    const value = els.inputGroup.value.trim();
+    if (!value) return;
+    const category = els.inputCategory.value.trim() || DEFAULT_CATEGORY;
+    const matched = state.groups.some(
+      (group) => group.name === value && group.category === category
+    );
+    const belongsOther = state.groups.some(
+      (group) => group.name === value && group.category !== category
+    );
+    if (!matched && belongsOther) els.inputGroup.value = "";
   });
 
   els.refresh.addEventListener("click", () => loadAll());
@@ -430,6 +776,19 @@ function setupNode(node) {
     uploadThumbnail(els.inputThumbFile.files?.[0]);
   });
 
+  els.groupEditorClose.addEventListener("click", closeGroupEditor);
+  els.groupCancel.addEventListener("click", closeGroupEditor);
+  els.groupSave.addEventListener("click", saveGroupEditor);
+
+  els.groupThumbUrl.addEventListener("input", () => {
+    state.groupThumbUrl = els.groupThumbUrl.value.trim();
+    renderGroupThumbPreview();
+  });
+
+  els.groupThumbFile.addEventListener("change", () => {
+    uploadGroupThumbnail(els.groupThumbFile.files?.[0]);
+  });
+
   for (const eventName of [
     "wheel",
     "pointerdown",
@@ -442,7 +801,13 @@ function setupNode(node) {
 
   root.addEventListener("keydown", (event) => {
     event.stopPropagation();
-    if (event.key === "Escape") closeEditor();
+    if (event.key === "Escape") {
+      if (!els.groupEditor.hidden) {
+        closeGroupEditor();
+      } else {
+        closeEditor();
+      }
+    }
   });
 
   node.addDOMWidget("pb_panel", "pb_panel", root, {

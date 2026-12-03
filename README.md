@@ -1,14 +1,16 @@
 # PromptBox
 
-ComfyUI 提示词管理节点：把提示词管理面板直接嵌入节点内部，支持保存、分类、缩略图预览，并将选中的提示词作为节点输出。
+ComfyUI 提示词管理节点：把提示词管理面板直接嵌入节点内部，支持保存、分类、分组、缩略图预览，并将选中的提示词作为节点输出。
 
 ## 功能
 
 - 节点内嵌面板，非侧边栏式
 - 新增 / 编辑 / 删除提示词
 - 分类管理与分类筛选
+- 分组管理：分类下的二级分组，列表按分组折叠展示
+- 分组缩略图：分组头显示缩略图，可在分组编辑面板设置
 - 按标题或内容搜索
-- 缩略图支持手动填写 URL 或本地上传
+- 缩略图支持手动填写 URL 或本地上传（自动压缩至短边 512）
 - 点击卡片即选中该提示词，节点输出其文本
 
 ## 节点说明
@@ -41,21 +43,36 @@ D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI\user\PromptBox\
 | `content` | 提示词内容 |
 | `category` | 分类，默认「未分类」 |
 | `thumbnail` | 缩略图地址 |
+| `group_id` | 所属分组 ID，NULL 表示未分组 |
 | `created_at` | 创建时间 |
 | `updated_at` | 更新时间 |
 
-备份时只需复制整个 `user\PromptBox\` 文件夹。
+分组表 `prompt_groups` 字段：
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 自增主键 |
+| `category` | 归属分类 |
+| `name` | 分组名，同一分类下唯一 |
+| `thumbnail` | 分组缩略图地址 |
+| `created_at` | 创建时间 |
+
+删除分组不会删除提示词，组内提示词会变为未分组。备份时只需复制整个 `user\PromptBox\` 文件夹。
 
 ## HTTP 接口
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/prompt_box/prompts` | 列表，支持 `category`、`keyword` 参数 |
-| POST | `/prompt_box/prompts` | 新增提示词 |
-| PUT | `/prompt_box/prompts/{id}` | 更新提示词 |
+| GET | `/prompt_box/prompts` | 列表，支持 `category`、`keyword` 参数，返回含 `group_id`、`group_name` |
+| POST | `/prompt_box/prompts` | 新增提示词，payload 支持 `group_name`（不存在时自动创建分组） |
+| PUT | `/prompt_box/prompts/{id}` | 更新提示词，payload 支持 `group_name` |
 | DELETE | `/prompt_box/prompts/{id}` | 删除提示词 |
 | GET | `/prompt_box/categories` | 分类及数量统计 |
-| POST | `/prompt_box/upload` | 上传缩略图（≤10MB，支持 PNG/JPG/JPEG/WEBP/GIF） |
+| GET | `/prompt_box/groups` | 分组列表及数量，支持 `category` 参数 |
+| POST | `/prompt_box/groups` | 新建分组（`category` + `name`，可选 `thumbnail`） |
+| PUT | `/prompt_box/groups/{id}` | 更新分组名称或缩略图（`name` / `thumbnail` 可只传其一） |
+| DELETE | `/prompt_box/groups/{id}` | 删除分组，组内提示词转为未分组 |
+| POST | `/prompt_box/upload` | 上传缩略图（≤10MB，支持 PNG/JPG/JPEG/WEBP/GIF，自动压缩至短边 512） |
 | GET | `/prompt_box/thumbnail/{filename}` | 读取缩略图 |
 
 ## 文件结构

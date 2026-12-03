@@ -54,7 +54,7 @@ def _error(message: str, status: int = 400) -> web.Response:
     return web.json_response({"error": message}, status=status)
 
 
-def _parse_prompt_payload(data: dict) -> tuple[str, str, str, str] | None:
+def _parse_prompt_payload(data: dict) -> tuple[str, str, str, str, str] | None:
     content = str(data.get("content") or "").strip()
     if not content:
         return None
@@ -65,8 +65,9 @@ def _parse_prompt_payload(data: dict) -> tuple[str, str, str, str] | None:
 
     category = str(data.get("category") or "").strip() or storage.DEFAULT_CATEGORY
     thumbnail = str(data.get("thumbnail") or "").strip()[:2048]
+    group_name = str(data.get("group_name") or "").strip()[:64]
 
-    return title, content, category, thumbnail
+    return title, content, category, thumbnail, group_name
 
 
 @routes.get("/prompt_box/prompts")
@@ -132,6 +133,81 @@ async def delete_prompt(request: web.Request) -> web.Response:
 @routes.get("/prompt_box/categories")
 async def list_categories(request: web.Request) -> web.Response:
     return web.json_response({"categories": storage.list_categories()})
+
+
+@routes.get("/prompt_box/groups")
+async def list_groups(request: web.Request) -> web.Response:
+    category = request.query.get("category") or None
+    return web.json_response({"groups": storage.list_groups(category=category)})
+
+
+@routes.post("/prompt_box/groups")
+async def create_group(request: web.Request) -> web.Response:
+    try:
+        data = await request.json()
+    except Exception:
+        return _error("请求体必须是 JSON")
+
+    name = str(data.get("name") or "").strip()[:64]
+    if not name:
+        return _error("分组名称不能为空")
+
+    category = str(data.get("category") or "").strip() or storage.DEFAULT_CATEGORY
+    thumbnail = str(data.get("thumbnail") or "").strip()[:2048]
+    item = storage.create_group(category, name, thumbnail)
+    if item is None:
+        return _error("该分类下已存在同名分组", status=409)
+
+    return web.json_response({"group": item}, status=201)
+
+
+@routes.put("/prompt_box/groups/{group_id}")
+async def update_group(request: web.Request) -> web.Response:
+    try:
+        group_id = int(request.match_info["group_id"])
+    except (KeyError, ValueError):
+        return _error("无效的分组 ID")
+
+    try:
+        data = await request.json()
+    except Exception:
+        return _error("请求体必须是 JSON")
+
+    raw_name = data.get("name")
+    raw_thumbnail = data.get("thumbnail")
+    if raw_name is None and raw_thumbnail is None:
+        return _error("没有需要更新的内容")
+
+    name = None
+    if raw_name is not None:
+        name = str(raw_name).strip()[:64]
+        if not name:
+            return _error("分组名称不能为空")
+
+    thumbnail = None
+    if raw_thumbnail is not None:
+        thumbnail = str(raw_thumbnail).strip()[:2048]
+
+    status, item = storage.update_group(group_id, name=name, thumbnail=thumbnail)
+    if status == "missing":
+        return _error("分组不存在", status=404)
+    if status == "duplicate":
+        return _error("该分类下已存在同名分组", status=409)
+
+    return web.json_response({"group": item})
+
+
+@routes.delete("/prompt_box/groups/{group_id}")
+async def delete_group(request: web.Request) -> web.Response:
+    try:
+        group_id = int(request.match_info["group_id"])
+    except (KeyError, ValueError):
+        return _error("无效的分组 ID")
+
+    if not storage.delete_group(group_id):
+        return _error("分组不存在", status=404)
+
+    return web.json_response({"deleted": group_id})
 
 
 @routes.post("/prompt_box/upload")
