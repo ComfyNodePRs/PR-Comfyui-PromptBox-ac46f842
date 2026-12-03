@@ -1,0 +1,143 @@
+"""HTTP 接口：供节点内嵌面板调用的提示词管理 API。"""
+
+from __future__ import annotations
+
+import os
+import re
+import uuid
+
+from aiohttp import web
+from server import PromptServer
+
+from . import storage
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+ALLOWED_THUMB_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+
+routes = PromptServer.instance.routes
+
+
+def _error(message: str, status: int = 400) -> web.Response:
+    return web.json_response({"error": message}, status=status)
+
+
+def _parse_prompt_payload(data: dict) -> tuple[str, str, str, str] | None:
+    content = str(data.get("content") or "").strip()
+    if not content:
+        return None
+
+    title = str(data.get("title") or "").strip()
+    if not title:
+        title = content[:24]
+
+    category = str(data.get("category") or "").strip() or storage.DEFAULT_CATEGORY
+    thumbnail = str(data.get("thumbnail") or "").strip()[:2048]
+
+    return title, content, category, thumbnail
+
+
+@routes.get("/prompt_box/prompts")
+async def list_prompts(request: web.Request) -> web.Response:
+    category = request.query.get("category") or None
+    keyword = request.query.get("keyword") or None
+
+    items = storage.list_prompts(category=category, keyword=keyword)
+    return web.json_response({"prompts": items})
+
+
+@routes.post("/prompt_box/prompts")
+async def create_prompt(request: web.Request) -> web.Response:
+    try:
+        data = await request.json()
+    except Exception:
+        return _error("请求体必须是 JSON")
+
+    payload = _parse_prompt_payload(data)
+    if payload is None:
+        return _error("提示词内容不能为空")
+
+    item = storage.create_prompt(*payload)
+    return web.json_response({"prompt": item}, status=201)
+
+
+@routes.put("/prompt_box/prompts/{prompt_id}")
+async def update_prompt(request: web.Request) -> web.Response:
+    try:
+        prompt_id = int(request.match_info["prompt_id"])
+    except (KeyError, ValueError):
+        return _error("无效的提示词 ID")
+
+    try:
+        data = await request.json()
+    except Exception:
+        return _error("请求体必须是 JSON")
+
+    payload = _parse_prompt_payload(data)
+    if payload is None:
+        return _error("提示词内容不能为空")
+
+    item = storage.update_prompt(prompt_id, *payload)
+    if item is None:
+        return _error("提示词不存在", status=404)
+
+    return web.json_response({"prompt": item})
+
+
+@routes.delete("/prompt_box/prompts/{prompt_id}")
+async def delete_prompt(request: web.Request) -> web.Response:
+    try:
+        prompt_id = int(request.match_info["prompt_id"])
+    except (KeyError, ValueError):
+        return _error("无效的提示词 ID")
+
+    if not storage.delete_prompt(prompt_id):
+        return _error("提示词不存在", status=404)
+
+    return web.json_response({"deleted": prompt_id})
+
+
+@routes.get("/prompt_box/categories")
+async def list_categories(request: web.Request) -> web.Response:
+    return web.json_response({"categories": storage.list_categories()})
+
+
+@routes.post("/prompt_box/upload")
+async def upload_thumbnail(request: web.Request) -> web.Response:
+    try:
+        form = await request.post()
+    except Exception as exc:
+        return _error(f"解析上传内容失败: {exc}")
+
+    file_field = form.get("file")
+    filename = getattr(file_field, "filename", None)
+    if not file_field or not filename:
+        return _error("缺少上传文件")
+
+    ext = os.path.splitext(filename)[1].lower()
+    if ext not in ALLOWED_THUMB_EXTS:
+        return _error("仅支持 PNG / JPG / JPEG / WEBP / GIF 图片")
+
+    raw = file_field.file.read()
+    if len(raw) > MAX_UPLOAD_BYTES:
+        return _error("图片不能超过 10MB", status=413)
+
+    name = f"{uuid.uuid4().hex}{ext}"
+    target = os.path.join(storage.get_thumbnail_dir(), name)
+    with open(target, "wb") as handle:
+        handle.write(raw)
+
+    return web.json_response({"url": f"/prompt_box/thumbnail/{name}"})
+
+
+@routes.get("/prompt_box/thumbnail/{filename}")
+async def get_thumbnail(request: web.Request) -> web.Response:
+    filename = request.match_info["filename"]
+    if not _SAFE_NAME.match(filename):
+        return _error("非法的文件名", status=400)
+
+    path = os.path.join(storage.get_thumbnail_dir(), filename)
+    if not os.path.isfile(path):
+        return _error("图片不存在", status=404)
+
+    return web.FileResponse(path)
