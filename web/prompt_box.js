@@ -231,10 +231,12 @@ function setupNode(node) {
 
     info.append(title, category, content);
 
+    card.title = "点击选中";
+    card.addEventListener("click", () => applySelection(prompt.id, prompt.content));
+
     const actions = document.createElement("div");
     actions.className = "pb-card-actions";
     actions.append(
-      makeButton("使用", "pb-primary", () => applySelection(prompt.id, prompt.content)),
       makeButton("编辑", "", () => openEditor(prompt)),
       makeButton("删除", "pb-danger", () => removePrompt(prompt))
     );
