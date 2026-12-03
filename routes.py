@@ -2,20 +2,52 @@
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import uuid
 
 from aiohttp import web
+from PIL import Image, ImageOps
 from server import PromptServer
 
 from . import storage
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+TARGET_SHORT_SIDE = 512
 ALLOWED_THUMB_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 
 routes = PromptServer.instance.routes
+
+
+def _compress_image(raw: bytes, ext: str) -> bytes:
+    """按短边 512 压缩图片（仅缩小，不放大），并按原格式输出。"""
+    with Image.open(io.BytesIO(raw)) as img:
+        img = ImageOps.exif_transpose(img)
+        if getattr(img, "n_frames", 1) > 1:
+            img.seek(0)
+
+        width, height = img.size
+        short_side = min(width, height)
+        if short_side > TARGET_SHORT_SIDE:
+            ratio = TARGET_SHORT_SIDE / short_side
+            size = (max(1, round(width * ratio)), max(1, round(height * ratio)))
+            img = img.resize(size, Image.LANCZOS)
+
+        output = io.BytesIO()
+        if ext in {".jpg", ".jpeg"}:
+            img.convert("RGB").save(
+                output, format="JPEG", quality=88, optimize=True
+            )
+        elif ext == ".webp":
+            img.save(output, format="WEBP", quality=85)
+        elif ext == ".gif":
+            img.convert("RGB").save(output, format="GIF", optimize=True)
+        else:
+            img.save(output, format="PNG", optimize=True)
+
+        return output.getvalue()
 
 
 def _error(message: str, status: int = 400) -> web.Response:
@@ -121,6 +153,11 @@ async def upload_thumbnail(request: web.Request) -> web.Response:
     raw = file_field.file.read()
     if len(raw) > MAX_UPLOAD_BYTES:
         return _error("图片不能超过 10MB", status=413)
+
+    try:
+        raw = _compress_image(raw, ext)
+    except Exception:
+        return _error("图片解析失败，请更换图片后重试")
 
     name = f"{uuid.uuid4().hex}{ext}"
     target = os.path.join(storage.get_thumbnail_dir(), name)
