@@ -93,7 +93,19 @@ function setupNode(node) {
         </button>
         <div class="pb-filter-menu" hidden></div>
       </div>
-      <button class="pb-btn pb-refresh" type="button">刷新</button>
+      <button class="pb-btn pb-icon-btn pb-refresh" type="button" title="刷新">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+          <path d="M21 3v6h-6" />
+        </svg>
+      </button>
+      <button class="pb-btn pb-icon-btn pb-locate-btn" type="button" title="定位当前选中的提示词">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="7" />
+          <circle cx="12" cy="12" r="2" />
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+        </svg>
+      </button>
       <button class="pb-btn pb-stats-open" type="button">统计</button>
       <button class="pb-btn pb-primary pb-add" type="button">+ 新增</button>
     </div>
@@ -191,6 +203,7 @@ function setupNode(node) {
     categoryLabel: root.querySelector(".pb-filter-label"),
     categoryMenu: root.querySelector(".pb-filter-menu"),
     refresh: root.querySelector(".pb-refresh"),
+    locate: root.querySelector(".pb-locate-btn"),
     statsOpen: root.querySelector(".pb-stats-open"),
     add: root.querySelector(".pb-add"),
     status: root.querySelector(".pb-status"),
@@ -413,6 +426,7 @@ function setupNode(node) {
   function buildSection(section) {
     const wrap = document.createElement("div");
     wrap.className = "pb-group";
+    wrap.dataset.key = section.key;
 
     const head = document.createElement("div");
     head.className = "pb-group-head";
@@ -852,6 +866,58 @@ function setupNode(node) {
     showStatsMessage("");
   }
 
+  function findSelectedCard() {
+    const id = Number(state.selectedId) || 0;
+    if (!id) return null;
+    return els.list.querySelector(`.pb-card[data-id="${id}"]`);
+  }
+
+  function expandGroupOf(card) {
+    const group = card.closest(".pb-group");
+    if (!group) return;
+
+    const key = group.dataset.key;
+    if (key) state.collapsed.delete(key);
+    const body = group.querySelector(".pb-group-body");
+    if (body) body.hidden = false;
+    const arrow = group.querySelector(".pb-group-arrow");
+    if (arrow) arrow.textContent = "▾";
+  }
+
+  async function locateSelected() {
+    if (!Number(state.selectedId)) {
+      setStatus("当前没有选中的提示词");
+      return;
+    }
+
+    let card = findSelectedCard();
+    if (!card && (state.keyword || state.category)) {
+      state.keyword = "";
+      state.category = "";
+      els.search.value = "";
+      await loadAll();
+      card = findSelectedCard();
+    }
+
+    if (!card) {
+      setStatus("当前提示词不在列表中");
+      return;
+    }
+
+    expandGroupOf(card);
+    setStatus("");
+
+    const listRect = els.list.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    els.list.scrollTop +=
+      cardRect.top -
+      listRect.top -
+      (els.list.clientHeight - cardRect.height) / 2;
+
+    card.classList.add("pb-locate");
+    window.setTimeout(() => card.classList.remove("pb-locate"), 1200);
+  }
+
   let searchTimer = null;
   els.search.addEventListener("input", () => {
     clearTimeout(searchTimer);
@@ -890,6 +956,7 @@ function setupNode(node) {
   });
 
   els.refresh.addEventListener("click", () => loadAll());
+  els.locate.addEventListener("click", () => locateSelected());
   els.statsOpen.addEventListener("click", () => openStats());
   els.statsClose.addEventListener("click", closeStats);
 
