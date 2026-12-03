@@ -79,6 +79,7 @@ function setupNode(node) {
     thumbUrl: "",
     editingGroupId: null,
     groupThumbUrl: "",
+    previewPrompt: null,
   };
 
   const root = document.createElement("div");
@@ -197,6 +198,19 @@ function setupNode(node) {
         </div>
       </div>
     </div>
+    <div class="pb-editor pb-preview" hidden>
+      <div class="pb-editor-head">
+        <span class="pb-editor-title pb-preview-title">预览提示词</span>
+        <div class="pb-editor-head-actions">
+          <span class="pb-preview-message"></span>
+          <button class="pb-btn pb-primary pb-preview-save" type="button">保存</button>
+          <button class="pb-btn pb-preview-close" type="button">关闭</button>
+        </div>
+      </div>
+      <div class="pb-editor-body">
+        <textarea class="pb-preview-content" placeholder="提示词内容"></textarea>
+      </div>
+    </div>
   `;
 
   const els = {
@@ -240,6 +254,12 @@ function setupNode(node) {
     statsOrphans: root.querySelector(".pb-stat-orphans"),
     statsCatsList: root.querySelector(".pb-stats-cats"),
     statsGroupsList: root.querySelector(".pb-stats-groups-list"),
+    preview: root.querySelector(".pb-preview"),
+    previewTitle: root.querySelector(".pb-preview-title"),
+    previewContent: root.querySelector(".pb-preview-content"),
+    previewSave: root.querySelector(".pb-preview-save"),
+    previewMessage: root.querySelector(".pb-preview-message"),
+    previewClose: root.querySelector(".pb-preview-close"),
   };
 
   function setStatus(message, ok = false) {
@@ -400,21 +420,19 @@ function setupNode(node) {
     const title = document.createElement("div");
     title.className = "pb-card-title";
     title.textContent = prompt.title || "(无标题)";
-    title.title = prompt.title || "";
 
     const content = document.createElement("div");
     content.className = "pb-card-content";
     content.textContent = prompt.content || "";
-    content.title = prompt.content || "";
 
     info.append(title, content);
 
-    card.title = "点击选中";
     card.addEventListener("click", () => applySelection(prompt.id, prompt.content));
 
     const actions = document.createElement("div");
     actions.className = "pb-card-actions";
     actions.append(
+      makeButton("预览", "", () => openPreview(prompt)),
       makeButton("编辑", "", () => openEditor(prompt)),
       makeButton("删除", "pb-danger", () => removePrompt(prompt))
     );
@@ -457,7 +475,6 @@ function setupNode(node) {
     const name = document.createElement("span");
     name.className = "pb-group-name";
     name.textContent = section.title;
-    name.title = section.title;
 
     const category = document.createElement("span");
     category.className = "pb-group-cat";
@@ -867,6 +884,64 @@ function setupNode(node) {
     showStatsMessage("");
   }
 
+  function showPreviewMessage(message, isError = false) {
+    els.previewMessage.textContent = message || "";
+    els.previewMessage.title = message || "";
+    els.previewMessage.classList.toggle("pb-error", Boolean(message) && isError);
+  }
+
+  function openPreview(prompt) {
+    state.previewPrompt = prompt;
+    els.previewTitle.textContent = prompt.title || "(无标题)";
+    els.previewContent.value = prompt.content || "";
+    showPreviewMessage("");
+    els.preview.hidden = false;
+  }
+
+  function closePreview() {
+    els.preview.hidden = true;
+    state.previewPrompt = null;
+    showPreviewMessage("");
+  }
+
+  async function savePreview() {
+    const prompt = state.previewPrompt;
+    if (!prompt) return;
+
+    const content = els.previewContent.value.trim();
+    if (!content) {
+      showPreviewMessage("提示词内容不能为空", true);
+      return;
+    }
+
+    els.previewSave.disabled = true;
+    try {
+      const result = await requestJson(`${API_BASE}/prompts/${prompt.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: prompt.title,
+          category: prompt.category,
+          group_name: prompt.group_name || "",
+          content,
+          thumbnail: prompt.thumbnail,
+        }),
+      });
+      const saved = result.prompt;
+      state.previewPrompt = saved;
+      els.previewTitle.textContent = saved.title || "(无标题)";
+      if (Number(state.selectedId) === saved.id) {
+        applySelection(saved.id, saved.content);
+      }
+      showPreviewMessage("已保存");
+      await loadAll();
+    } catch (error) {
+      showPreviewMessage(error.message, true);
+    } finally {
+      els.previewSave.disabled = false;
+    }
+  }
+
   function findSelectedCard() {
     const id = Number(state.selectedId) || 0;
     if (!id) return null;
@@ -960,6 +1035,8 @@ function setupNode(node) {
   els.locate.addEventListener("click", () => locateSelected());
   els.statsOpen.addEventListener("click", () => openStats());
   els.statsClose.addEventListener("click", closeStats);
+  els.previewClose.addEventListener("click", closePreview);
+  els.previewSave.addEventListener("click", () => savePreview());
 
   els.statsClean.addEventListener("click", async () => {
     const ok = window.confirm(
@@ -1027,7 +1104,9 @@ function setupNode(node) {
   root.addEventListener("keydown", (event) => {
     event.stopPropagation();
     if (event.key === "Escape") {
-      if (!els.stats.hidden) {
+      if (!els.preview.hidden) {
+        closePreview();
+      } else if (!els.stats.hidden) {
         closeStats();
       } else if (!els.groupEditor.hidden) {
         closeGroupEditor();
@@ -1045,13 +1124,22 @@ function setupNode(node) {
     getHeight: () => Math.max(380, (node.size?.[1] ?? 560) - 96),
   });
 
-  if (!node.size || node.size[0] < 380) {
-    node.setSize([440, 560]);
+  const MIN_WIDTH = 500;
+
+  if (!node.size || node.size[0] < MIN_WIDTH) {
+    node.setSize([MIN_WIDTH, 560]);
   }
+
+  node.onResize = function (size) {
+    if (size[0] < MIN_WIDTH) size[0] = MIN_WIDTH;
+  };
 
   const originalOnConfigure = node.onConfigure;
   node.onConfigure = function () {
     const result = originalOnConfigure?.apply(this, arguments);
+    if (node.size && node.size[0] < MIN_WIDTH) {
+      node.size[0] = MIN_WIDTH;
+    }
     state.selectedId = Number(idWidget?.value || 0) || 0;
     updateSelectionUI();
     return result;
