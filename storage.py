@@ -11,6 +11,7 @@ import threading
 from datetime import datetime
 
 DEFAULT_CATEGORY = "未分类"
+THUMBNAIL_PREFIX = "/prompt_box/thumbnail/"
 
 _LOCK = threading.Lock()
 _initialized = False
@@ -126,6 +127,42 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
     return {key: row[key] for key in row.keys()}
 
 
+def _sanitize_thumbnail(url: str) -> str:
+    """本地缩略图文件不存在时返回空字符串；外部 URL 原样保留。"""
+    url = (url or "").strip()
+    if not url.startswith(THUMBNAIL_PREFIX):
+        return url
+
+    name = url[len(THUMBNAIL_PREFIX):]
+    if not name or os.path.basename(name) != name:
+        return ""
+
+    path = os.path.join(get_thumbnail_dir(), name)
+    return url if os.path.isfile(path) else ""
+
+
+def _clear_missing_thumbnails(
+    conn: sqlite3.Connection, table: str, items: list[dict]
+) -> None:
+    """把缩略图文件已丢失的记录字段清空。"""
+    stale_ids = []
+    for item in items:
+        cleaned = _sanitize_thumbnail(item.get("thumbnail", ""))
+        if cleaned != item.get("thumbnail", ""):
+            item["thumbnail"] = cleaned
+            stale_ids.append(item["id"])
+
+    if not stale_ids:
+        return
+
+    placeholders = ",".join("?" for _ in stale_ids)
+    conn.execute(
+        f"UPDATE {table} SET thumbnail = '' WHERE id IN ({placeholders})",
+        stale_ids,
+    )
+    conn.commit()
+
+
 def _ensure_group(conn: sqlite3.Connection, category: str, name: str) -> int | None:
     """按「分类 + 组名」查找分组，不存在则创建，返回分组 ID。"""
     name = (name or "").strip()
@@ -171,7 +208,9 @@ def list_prompts(category: str | None = None, keyword: str | None = None) -> lis
     conn = _connect()
     try:
         rows = conn.execute(sql, params).fetchall()
-        return [_row_to_dict(row) for row in rows]
+        items = [_row_to_dict(row) for row in rows]
+        _clear_missing_thumbnails(conn, "prompts", items)
+        return items
     finally:
         conn.close()
 
@@ -187,7 +226,12 @@ def get_prompt(prompt_id: int) -> dict | None:
             "WHERE p.id = ?",
             (prompt_id,),
         ).fetchone()
-        return _row_to_dict(row) if row else None
+        if not row:
+            return None
+
+        item = _row_to_dict(row)
+        _clear_missing_thumbnails(conn, "prompts", [item])
+        return item
     finally:
         conn.close()
 
@@ -296,7 +340,9 @@ def list_groups(category: str | None = None) -> list[dict]:
     conn = _connect()
     try:
         rows = conn.execute(sql, params).fetchall()
-        return [dict(row) for row in rows]
+        items = [dict(row) for row in rows]
+        _clear_missing_thumbnails(conn, "prompt_groups", items)
+        return items
     finally:
         conn.close()
 
@@ -386,6 +432,140 @@ def delete_group(group_id: int) -> bool:
         return True
     finally:
         conn.close()
+
+
+def _referenced_thumbnail_names(conn: sqlite3.Connection) -> set[str]:
+    """收集数据库中被引用的本地缩略图文件名。"""
+    names: set[str] = set()
+    for table in ("prompts", "prompt_groups"):
+        try:
+            rows = conn.execute(f"SELECT thumbnail FROM {table}").fetchall()
+        except sqlite3.OperationalError:
+            continue
+        for row in rows:
+            url = (row["thumbnail"] or "").strip()
+            if url.startswith(THUMBNAIL_PREFIX):
+                names.add(os.path.basename(url))
+    return names
+
+
+def get_stats() -> dict:
+    """统计提示词、分类、分组、缩略图与数据库占用。"""
+    init_db()
+
+    conn = _connect()
+    try:
+        prompt_count = conn.execute("SELECT COUNT(*) FROM prompts").fetchone()[0]
+        categories = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT category, COUNT(*) AS count FROM prompts "
+                "GROUP BY category ORDER BY count DESC, category"
+            ).fetchall()
+        ]
+        groups = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT g.category, g.name, COUNT(p.id) AS count "
+                "FROM prompt_groups g LEFT JOIN prompts p ON p.group_id = g.id "
+                "GROUP BY g.id, g.category, g.name "
+                "ORDER BY count DESC, g.name"
+            ).fetchall()
+        ]
+        referenced = _referenced_thumbnail_names(conn)
+    finally:
+        conn.close()
+
+    thumb_dir = get_thumbnail_dir()
+    thumbnail_count = 0
+    thumbnail_bytes = 0
+    orphan_count = 0
+    orphan_bytes = 0
+
+    for name in os.listdir(thumb_dir):
+        path = os.path.join(thumb_dir, name)
+        if not os.path.isfile(path):
+            continue
+        size = os.path.getsize(path)
+        thumbnail_count += 1
+        thumbnail_bytes += size
+        if name not in referenced:
+            orphan_count += 1
+            orphan_bytes += size
+
+    db_bytes = 0
+    for suffix in ("", "-wal", "-shm"):
+        path = get_db_path() + suffix
+        if os.path.isfile(path):
+            db_bytes += os.path.getsize(path)
+
+    return {
+        "prompt_count": prompt_count,
+        "category_count": len(categories),
+        "group_count": len(groups),
+        "categories": categories,
+        "groups": groups,
+        "thumbnail_count": thumbnail_count,
+        "thumbnail_bytes": thumbnail_bytes,
+        "orphan_count": orphan_count,
+        "orphan_bytes": orphan_bytes,
+        "db_bytes": db_bytes,
+    }
+
+
+def cleanup_thumbnails() -> dict:
+    """删除未被引用的缩略图文件，并清空指向缺失文件的数据库字段。"""
+    init_db()
+
+    conn = _connect()
+    try:
+        referenced = _referenced_thumbnail_names(conn)
+
+        cleared = 0
+        for table in ("prompts", "prompt_groups"):
+            try:
+                rows = conn.execute(
+                    f"SELECT id, thumbnail FROM {table}"
+                ).fetchall()
+            except sqlite3.OperationalError:
+                continue
+
+            stale_ids = [
+                row["id"]
+                for row in rows
+                if (row["thumbnail"] or "").strip()
+                and not _sanitize_thumbnail(row["thumbnail"])
+            ]
+            if not stale_ids:
+                continue
+
+            placeholders = ",".join("?" for _ in stale_ids)
+            conn.execute(
+                f"UPDATE {table} SET thumbnail = '' WHERE id IN ({placeholders})",
+                stale_ids,
+            )
+            cleared += len(stale_ids)
+
+        conn.commit()
+    finally:
+        conn.close()
+
+    removed = 0
+    freed_bytes = 0
+    thumb_dir = get_thumbnail_dir()
+    for name in os.listdir(thumb_dir):
+        path = os.path.join(thumb_dir, name)
+        if not os.path.isfile(path) or name in referenced:
+            continue
+        try:
+            size = os.path.getsize(path)
+            os.remove(path)
+        except OSError:
+            continue
+        removed += 1
+        freed_bytes += size
+
+    return {"removed": removed, "freed_bytes": freed_bytes, "cleared": cleared}
 
 
 def list_categories() -> list[dict]:

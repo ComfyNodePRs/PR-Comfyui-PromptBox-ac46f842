@@ -11,6 +11,9 @@ ComfyUI 提示词管理节点：把提示词管理面板直接嵌入节点内部
 - 分组缩略图：分组头显示缩略图，可在分组编辑面板设置
 - 按标题或内容搜索
 - 缩略图支持手动填写 URL 或本地上传（自动压缩至短边 512）
+- 一键清理未被任何提示词或分组引用的缩略图
+- 加载列表时若缩略图文件已丢失，自动清空对应字段
+- 统计界面：提示词数量、分类/分组分布、缩略图与数据库体积占用，并提供清理按钮
 - 点击卡片即选中该提示词，节点输出其文本
 
 ## 节点说明
@@ -74,6 +77,8 @@ D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI\user\PromptBox\
 | DELETE | `/prompt_box/groups/{id}` | 删除分组，组内提示词转为未分组 |
 | POST | `/prompt_box/upload` | 上传缩略图（≤10MB，支持 PNG/JPG/JPEG/WEBP/GIF，自动压缩至短边 512） |
 | GET | `/prompt_box/thumbnail/{filename}` | 读取缩略图 |
+| POST | `/prompt_box/thumbnails/cleanup` | 删除未被引用的缩略图，并清空指向缺失文件的字段 |
+| GET | `/prompt_box/stats` | 提示词/分类/分组数量、缩略图与数据库占用统计 |
 
 ## 文件结构
 

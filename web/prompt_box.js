@@ -94,6 +94,7 @@ function setupNode(node) {
         <div class="pb-filter-menu" hidden></div>
       </div>
       <button class="pb-btn pb-refresh" type="button">刷新</button>
+      <button class="pb-btn pb-stats-open" type="button">统计</button>
       <button class="pb-btn pb-primary pb-add" type="button">+ 新增</button>
     </div>
     <div class="pb-status"></div>
@@ -154,6 +155,34 @@ function setupNode(node) {
         <button class="pb-btn pb-group-cancel" type="button">取消</button>
       </div>
     </div>
+    <div class="pb-editor pb-stats" hidden>
+      <div class="pb-editor-head">
+        <span class="pb-editor-title">统计信息</span>
+        <button class="pb-btn pb-stats-close" type="button">×</button>
+      </div>
+      <div class="pb-stats-body">
+        <div class="pb-stat-grid">
+          <div class="pb-stat"><span class="pb-stat-label">提示词</span><span class="pb-stat-value pb-stat-prompts">-</span></div>
+          <div class="pb-stat"><span class="pb-stat-label">分类</span><span class="pb-stat-value pb-stat-categories">-</span></div>
+          <div class="pb-stat"><span class="pb-stat-label">分组</span><span class="pb-stat-value pb-stat-groups">-</span></div>
+          <div class="pb-stat"><span class="pb-stat-label">缩略图</span><span class="pb-stat-value pb-stat-thumbs">-</span></div>
+          <div class="pb-stat"><span class="pb-stat-label">数据库</span><span class="pb-stat-value pb-stat-db">-</span></div>
+          <div class="pb-stat"><span class="pb-stat-label">可清理</span><span class="pb-stat-value pb-stat-orphans">-</span></div>
+        </div>
+        <div class="pb-stats-section">
+          <div class="pb-stats-title">分类分布</div>
+          <div class="pb-stats-list pb-stats-cats"></div>
+        </div>
+        <div class="pb-stats-section">
+          <div class="pb-stats-title">分组分布</div>
+          <div class="pb-stats-list pb-stats-groups-list"></div>
+        </div>
+        <div class="pb-stats-message"></div>
+        <div class="pb-stats-actions">
+          <button class="pb-btn pb-primary pb-stats-clean" type="button">清理缩略图</button>
+        </div>
+      </div>
+    </div>
   `;
 
   const els = {
@@ -162,6 +191,7 @@ function setupNode(node) {
     categoryLabel: root.querySelector(".pb-filter-label"),
     categoryMenu: root.querySelector(".pb-filter-menu"),
     refresh: root.querySelector(".pb-refresh"),
+    statsOpen: root.querySelector(".pb-stats-open"),
     add: root.querySelector(".pb-add"),
     status: root.querySelector(".pb-status"),
     list: root.querySelector(".pb-list"),
@@ -185,10 +215,23 @@ function setupNode(node) {
     groupThumbPreview: root.querySelector(".pb-group-thumb-preview"),
     groupSave: root.querySelector(".pb-group-save"),
     groupCancel: root.querySelector(".pb-group-cancel"),
+    stats: root.querySelector(".pb-stats"),
+    statsClose: root.querySelector(".pb-stats-close"),
+    statsClean: root.querySelector(".pb-stats-clean"),
+    statsMessage: root.querySelector(".pb-stats-message"),
+    statsPrompts: root.querySelector(".pb-stat-prompts"),
+    statsCategories: root.querySelector(".pb-stat-categories"),
+    statsGroups: root.querySelector(".pb-stat-groups"),
+    statsThumbs: root.querySelector(".pb-stat-thumbs"),
+    statsDb: root.querySelector(".pb-stat-db"),
+    statsOrphans: root.querySelector(".pb-stat-orphans"),
+    statsCatsList: root.querySelector(".pb-stats-cats"),
+    statsGroupsList: root.querySelector(".pb-stats-groups-list"),
   };
 
-  function setStatus(message) {
+  function setStatus(message, ok = false) {
     els.status.textContent = message || "";
+    els.status.classList.toggle("pb-status-ok", Boolean(ok) && Boolean(message));
   }
 
   function updateSelectionUI() {
@@ -724,6 +767,91 @@ function setupNode(node) {
     }
   }
 
+  function formatSize(bytes) {
+    const value = Number(bytes) || 0;
+    if (value >= 1024 * 1024) {
+      return `${(value / 1024 / 1024).toFixed(2)} MB`;
+    }
+    return `${(value / 1024).toFixed(1)} KB`;
+  }
+
+  function fillStatRows(container, rows) {
+    container.innerHTML = "";
+    if (!rows.length) {
+      const empty = document.createElement("div");
+      empty.className = "pb-stats-empty";
+      empty.textContent = "暂无";
+      container.appendChild(empty);
+      return;
+    }
+
+    for (const row of rows) {
+      const item = document.createElement("div");
+      item.className = "pb-stat-row";
+      const label = document.createElement("span");
+      label.textContent = row.label;
+      label.title = row.label;
+      const value = document.createElement("span");
+      value.textContent = row.value;
+      item.append(label, value);
+      container.appendChild(item);
+    }
+  }
+
+  function renderStats(stats) {
+    els.statsPrompts.textContent = String(stats.prompt_count ?? 0);
+    els.statsCategories.textContent = String(stats.category_count ?? 0);
+    els.statsGroups.textContent = String(stats.group_count ?? 0);
+    els.statsThumbs.textContent = `${stats.thumbnail_count ?? 0} 张 / ${formatSize(
+      stats.thumbnail_bytes
+    )}`;
+    els.statsDb.textContent = formatSize(stats.db_bytes);
+    els.statsOrphans.textContent = `${stats.orphan_count ?? 0} 张 / ${formatSize(
+      stats.orphan_bytes
+    )}`;
+
+    fillStatRows(
+      els.statsCatsList,
+      (stats.categories || []).map((item) => ({
+        label: item.category,
+        value: String(item.count),
+      }))
+    );
+    fillStatRows(
+      els.statsGroupsList,
+      (stats.groups || []).map((item) => ({
+        label: `${item.category} / ${item.name}`,
+        value: String(item.count),
+      }))
+    );
+  }
+
+  function showStatsMessage(message, isError = false) {
+    els.statsMessage.textContent = message || "";
+    els.statsMessage.classList.toggle("pb-error", Boolean(message) && isError);
+  }
+
+  async function loadStats() {
+    const stats = await requestJson(`${API_BASE}/stats`);
+    renderStats(stats);
+    return stats;
+  }
+
+  async function openStats() {
+    els.stats.hidden = false;
+    showStatsMessage("");
+    try {
+      await loadStats();
+    } catch (error) {
+      showStatsMessage(`加载失败：${error.message}`, true);
+    }
+  }
+
+  function closeStats() {
+    els.stats.hidden = true;
+    showStatsMessage("");
+  }
+
   let searchTimer = null;
   els.search.addEventListener("input", () => {
     clearTimeout(searchTimer);
@@ -762,6 +890,37 @@ function setupNode(node) {
   });
 
   els.refresh.addEventListener("click", () => loadAll());
+  els.statsOpen.addEventListener("click", () => openStats());
+  els.statsClose.addEventListener("click", closeStats);
+
+  els.statsClean.addEventListener("click", async () => {
+    const ok = window.confirm(
+      "确定清理未被任何提示词或分组引用的缩略图？此操作不可撤销。"
+    );
+    if (!ok) return;
+
+    els.statsClean.disabled = true;
+    try {
+      const result = await requestJson(`${API_BASE}/thumbnails/cleanup`, {
+        method: "POST",
+      });
+      await loadStats();
+      const parts = [];
+      if (result.removed) {
+        parts.push(
+          `已清理 ${result.removed} 张图片，释放 ${formatSize(result.freed_bytes)}`
+        );
+      }
+      if (result.cleared) {
+        parts.push(`清空 ${result.cleared} 条失效引用`);
+      }
+      showStatsMessage(parts.length ? parts.join("；") : "没有需要清理的内容");
+    } catch (error) {
+      showStatsMessage(error.message, true);
+    } finally {
+      els.statsClean.disabled = false;
+    }
+  });
   els.add.addEventListener("click", () => openEditor(null));
   els.editorClose.addEventListener("click", closeEditor);
   els.cancel.addEventListener("click", closeEditor);
@@ -802,7 +961,9 @@ function setupNode(node) {
   root.addEventListener("keydown", (event) => {
     event.stopPropagation();
     if (event.key === "Escape") {
-      if (!els.groupEditor.hidden) {
+      if (!els.stats.hidden) {
+        closeStats();
+      } else if (!els.groupEditor.hidden) {
         closeGroupEditor();
       } else {
         closeEditor();

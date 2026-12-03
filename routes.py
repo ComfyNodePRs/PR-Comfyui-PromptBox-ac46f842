@@ -210,6 +210,16 @@ async def delete_group(request: web.Request) -> web.Response:
     return web.json_response({"deleted": group_id})
 
 
+@routes.post("/prompt_box/thumbnails/cleanup")
+async def cleanup_thumbnails(request: web.Request) -> web.Response:
+    return web.json_response(storage.cleanup_thumbnails())
+
+
+@routes.get("/prompt_box/stats")
+async def get_stats(request: web.Request) -> web.Response:
+    return web.json_response(storage.get_stats())
+
+
 @routes.post("/prompt_box/upload")
 async def upload_thumbnail(request: web.Request) -> web.Response:
     try:
