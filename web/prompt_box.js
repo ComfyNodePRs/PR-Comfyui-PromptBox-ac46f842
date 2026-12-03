@@ -114,8 +114,12 @@ function setupNode(node) {
     <div class="pb-editor" hidden>
       <div class="pb-editor-head">
         <span class="pb-editor-title">新增提示词</span>
-        <button class="pb-btn pb-editor-close" type="button">×</button>
+        <div class="pb-editor-head-actions">
+          <button class="pb-btn pb-primary pb-save" type="button">保存</button>
+          <button class="pb-btn pb-cancel" type="button">取消</button>
+        </div>
       </div>
+      <div class="pb-editor-body">
       <label class="pb-field">
         <span>标题</span>
         <input class="pb-input-title" type="text" placeholder="留空则自动截取内容" />
@@ -140,16 +144,17 @@ function setupNode(node) {
         </div>
         <input class="pb-input-thumb-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
       </label>
-      <div class="pb-editor-actions">
-        <button class="pb-btn pb-primary pb-save" type="button">保存</button>
-        <button class="pb-btn pb-cancel" type="button">取消</button>
       </div>
     </div>
     <div class="pb-editor pb-group-editor" hidden>
       <div class="pb-editor-head">
         <span class="pb-editor-title">编辑分组</span>
-        <button class="pb-btn pb-group-editor-close" type="button">×</button>
+        <div class="pb-editor-head-actions">
+          <button class="pb-btn pb-primary pb-group-save" type="button">保存</button>
+          <button class="pb-btn pb-group-cancel" type="button">取消</button>
+        </div>
       </div>
+      <div class="pb-editor-body">
       <label class="pb-field">
         <span>分组名称</span>
         <input class="pb-group-name-input" type="text" placeholder="分组名称" />
@@ -162,15 +167,16 @@ function setupNode(node) {
         </div>
         <input class="pb-group-thumb-file pb-input-thumb-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
       </label>
-      <div class="pb-editor-actions">
-        <button class="pb-btn pb-primary pb-group-save" type="button">保存</button>
-        <button class="pb-btn pb-group-cancel" type="button">取消</button>
       </div>
     </div>
     <div class="pb-editor pb-stats" hidden>
       <div class="pb-editor-head">
         <span class="pb-editor-title">统计信息</span>
-        <button class="pb-btn pb-stats-close" type="button">×</button>
+        <div class="pb-editor-head-actions">
+          <span class="pb-stats-message"></span>
+          <button class="pb-btn pb-stats-clean" type="button">清理缩略图</button>
+          <button class="pb-btn pb-stats-close" type="button">关闭</button>
+        </div>
       </div>
       <div class="pb-stats-body">
         <div class="pb-stat-grid">
@@ -189,10 +195,6 @@ function setupNode(node) {
           <div class="pb-stats-title">分组分布</div>
           <div class="pb-stats-list pb-stats-groups-list"></div>
         </div>
-        <div class="pb-stats-message"></div>
-        <div class="pb-stats-actions">
-          <button class="pb-btn pb-primary pb-stats-clean" type="button">清理缩略图</button>
-        </div>
       </div>
     </div>
   `;
@@ -210,7 +212,6 @@ function setupNode(node) {
     list: root.querySelector(".pb-list"),
     editor: root.querySelector(".pb-editor"),
     editorTitle: root.querySelector(".pb-editor-title"),
-    editorClose: root.querySelector(".pb-editor-close"),
     inputTitle: root.querySelector(".pb-input-title"),
     inputCategory: root.querySelector(".pb-input-category"),
     inputGroup: root.querySelector(".pb-input-group"),
@@ -221,7 +222,6 @@ function setupNode(node) {
     save: root.querySelector(".pb-save"),
     cancel: root.querySelector(".pb-cancel"),
     groupEditor: root.querySelector(".pb-group-editor"),
-    groupEditorClose: root.querySelector(".pb-group-editor-close"),
     groupNameInput: root.querySelector(".pb-group-name-input"),
     groupThumbUrl: root.querySelector(".pb-group-thumb-url"),
     groupThumbFile: root.querySelector(".pb-group-thumb-file"),
@@ -842,6 +842,7 @@ function setupNode(node) {
 
   function showStatsMessage(message, isError = false) {
     els.statsMessage.textContent = message || "";
+    els.statsMessage.title = message || "";
     els.statsMessage.classList.toggle("pb-error", Boolean(message) && isError);
   }
 
@@ -989,7 +990,6 @@ function setupNode(node) {
     }
   });
   els.add.addEventListener("click", () => openEditor(null));
-  els.editorClose.addEventListener("click", closeEditor);
   els.cancel.addEventListener("click", closeEditor);
   els.save.addEventListener("click", saveEditor);
 
@@ -1002,7 +1002,6 @@ function setupNode(node) {
     uploadThumbnail(els.inputThumbFile.files?.[0]);
   });
 
-  els.groupEditorClose.addEventListener("click", closeGroupEditor);
   els.groupCancel.addEventListener("click", closeGroupEditor);
   els.groupSave.addEventListener("click", saveGroupEditor);
 

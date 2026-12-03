@@ -218,12 +218,14 @@
 }
 
 .pb-list::-webkit-scrollbar,
-.pb-editor::-webkit-scrollbar {
+.pb-editor-body::-webkit-scrollbar,
+.pb-stats-body::-webkit-scrollbar {
   width: 8px;
 }
 
 .pb-list::-webkit-scrollbar-thumb,
-.pb-editor::-webkit-scrollbar-thumb {
+.pb-editor-body::-webkit-scrollbar-thumb,
+.pb-stats-body::-webkit-scrollbar-thumb {
   background: #3d3d48;
   border-radius: 4px;
 }
@@ -454,10 +456,13 @@
 }
 
 .pb-stats-body {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-height: 0;
+  padding: 10px;
+  overflow-y: auto;
 }
 
 .pb-stat-grid {
@@ -536,7 +541,13 @@
 }
 
 .pb-stats-message {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
+  font-weight: 400;
   color: #7fd39b;
 }
 
@@ -548,24 +559,16 @@
   color: #ff9b9b;
 }
 
-.pb-stats-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: auto;
-  padding-top: 4px;
-}
-
 .pb-editor {
   position: absolute;
   inset: 0;
   z-index: 10;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  padding: 0;
   background: var(--pb-bg);
   border-radius: 8px;
-  overflow-y: auto;
+  overflow: hidden;
   font-size: 14px;
 }
 
@@ -578,22 +581,45 @@
   font-size: 13px;
 }
 
+.pb-editor-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  overflow-y: auto;
+}
+
 .pb-editor[hidden] {
   display: none;
 }
 
 .pb-editor-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  background: var(--pb-bg);
+  border-bottom: 1px solid var(--pb-border);
+  border-radius: 8px 8px 0 0;
   font-weight: 600;
   font-size: 15px;
 }
 
-.pb-editor-close {
-  padding: 0 8px;
-  font-size: 16px;
-  line-height: 1.6;
+.pb-editor-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pb-editor-head-actions .pb-btn {
+  flex: 0 0 auto;
 }
 
 .pb-field {
@@ -707,12 +733,4 @@
 
 .pb-input-thumb-file::file-selector-button:hover {
   background: #3a3a46;
-}
-
-.pb-editor-actions {
-  display: flex;
-  gap: 6px;
-  justify-content: flex-end;
-  margin-top: auto;
-  padding-top: 4px;
 }
