@@ -34,6 +34,13 @@
   transition: opacity 0.15s ease;
 }
 
+/* Nodes 2.0（Vue 节点）：高度跟随节点，同时限制最小高度，避免被列表内容撑高 */
+.pb-root.pb-vue-node {
+  height: calc(var(--node-height, 410px) - 40px);
+  max-height: calc(var(--node-height, 410px) - 40px);
+  min-height: 380px;
+}
+
 .pb-toolbar {
   display: flex;
   flex-wrap: nowrap;

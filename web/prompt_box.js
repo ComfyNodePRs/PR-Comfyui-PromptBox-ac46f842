@@ -345,7 +345,40 @@ function setupNode(node) {
     const mode = Number(node.mode) || 0;
     if (mode === lastNodeMode) return;
     lastNodeMode = mode;
-    root.classList.toggle("pb-disabled", DISABLED_MODES.has(mode));
+    // Nodes 2.0 下 ComfyUI 会给整个节点统一降低不透明度，这里不再重复处理
+    root.classList.toggle(
+      "pb-disabled",
+      !isVueNodesMode() && DISABLED_MODES.has(mode)
+    );
+  }
+
+  // Nodes 2.0（Vue 节点）下节点高度由内容撑开，需要把面板高度限制在节点高度内
+  let lastVueMode;
+
+  function isVueNodesMode() {
+    if (root.closest("[data-node-id]")) return true;
+    try {
+      const value = app.extensionManager?.setting?.get?.("Comfy.VueNodes.Enabled");
+      if (typeof value === "boolean") return value;
+    } catch {
+      // 忽略旧版本不支持该 API 的情况
+    }
+    try {
+      return Boolean(
+        app.ui?.settings?.getSettingValue?.("Comfy.VueNodes.Enabled")
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function syncPanelLayout() {
+    const vue = isVueNodesMode();
+    if (vue === lastVueMode) return;
+    lastVueMode = vue;
+    root.classList.toggle("pb-vue-node", vue);
+    // 渲染模式切换后重新评估禁用样式
+    lastNodeMode = undefined;
   }
 
   function updateSelectionUI() {
@@ -1521,6 +1554,18 @@ function setupNode(node) {
     getHeight: () => Math.max(380, (node.size?.[1] ?? 560) - 96),
   });
 
+  // 切换 Nodes 2.0 开关不会重建节点，用轻量轮询确保样式能及时切换
+  const layoutTimer = window.setInterval(() => {
+    syncPanelLayout();
+    syncDisabledState();
+  }, 800);
+
+  const originalOnRemoved = node.onRemoved;
+  node.onRemoved = function () {
+    window.clearInterval(layoutTimer);
+    return originalOnRemoved?.apply(this, arguments);
+  };
+
   const MIN_WIDTH = 560;
 
   if (!node.size || node.size[0] < MIN_WIDTH) {
@@ -1540,6 +1585,7 @@ function setupNode(node) {
     state.selectedId = Number(idWidget?.value || 0) || 0;
     updateSelectionUI();
     syncDisabledState();
+    syncPanelLayout();
     return result;
   };
 
@@ -1547,12 +1593,14 @@ function setupNode(node) {
   node.onDrawForeground = function () {
     const result = originalOnDrawForeground?.apply(this, arguments);
     syncDisabledState();
+    syncPanelLayout();
     return result;
   };
 
   renderThumbPreview();
   renderSort();
   syncDisabledState();
+  syncPanelLayout();
   loadAll();
 }
 
