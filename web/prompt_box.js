@@ -94,12 +94,6 @@ function setupNode(node) {
         </button>
         <div class="pb-filter-menu" hidden></div>
       </div>
-      <button class="pb-btn pb-icon-btn pb-refresh" type="button" title="刷新">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-          <path d="M21 3v6h-6" />
-        </svg>
-      </button>
       <button class="pb-btn pb-icon-btn pb-locate-btn" type="button" title="定位当前选中的提示词">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="7" />
@@ -218,7 +212,6 @@ function setupNode(node) {
     categoryBtn: root.querySelector(".pb-category-btn"),
     categoryLabel: root.querySelector(".pb-filter-label"),
     categoryMenu: root.querySelector(".pb-filter-menu"),
-    refresh: root.querySelector(".pb-refresh"),
     locate: root.querySelector(".pb-locate-btn"),
     statsOpen: root.querySelector(".pb-stats-open"),
     add: root.querySelector(".pb-add"),
@@ -962,7 +955,6 @@ function setupNode(node) {
 
   async function locateSelected() {
     if (!Number(state.selectedId)) {
-      setStatus("当前没有选中的提示词");
       return;
     }
 
@@ -1031,7 +1023,6 @@ function setupNode(node) {
     if (!matched && belongsOther) els.inputGroup.value = "";
   });
 
-  els.refresh.addEventListener("click", () => loadAll());
   els.locate.addEventListener("click", () => locateSelected());
   els.statsOpen.addEventListener("click", () => openStats());
   els.statsClose.addEventListener("click", closeStats);
