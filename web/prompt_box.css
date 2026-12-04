@@ -29,6 +29,11 @@
   box-sizing: border-box;
 }
 
+.pb-root.pb-disabled {
+  opacity: 0.45;
+  transition: opacity 0.15s ease;
+}
+
 .pb-toolbar {
   display: flex;
   flex-wrap: nowrap;

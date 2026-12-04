@@ -337,6 +337,17 @@ function setupNode(node) {
     els.status.classList.toggle("pb-status-ok", Boolean(ok) && Boolean(message));
   }
 
+  // 节点被禁用（2）或旁路（4）时，面板跟随变暗
+  const DISABLED_MODES = new Set([2, 4]);
+  let lastNodeMode;
+
+  function syncDisabledState() {
+    const mode = Number(node.mode) || 0;
+    if (mode === lastNodeMode) return;
+    lastNodeMode = mode;
+    root.classList.toggle("pb-disabled", DISABLED_MODES.has(mode));
+  }
+
   function updateSelectionUI() {
     const selected = Number(state.selectedId) || 0;
     els.list.querySelectorAll(".pb-card").forEach((card) => {
@@ -1528,11 +1539,20 @@ function setupNode(node) {
     }
     state.selectedId = Number(idWidget?.value || 0) || 0;
     updateSelectionUI();
+    syncDisabledState();
+    return result;
+  };
+
+  const originalOnDrawForeground = node.onDrawForeground;
+  node.onDrawForeground = function () {
+    const result = originalOnDrawForeground?.apply(this, arguments);
+    syncDisabledState();
     return result;
   };
 
   renderThumbPreview();
   renderSort();
+  syncDisabledState();
   loadAll();
 }
 
