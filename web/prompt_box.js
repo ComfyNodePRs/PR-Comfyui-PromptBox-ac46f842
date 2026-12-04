@@ -1056,6 +1056,9 @@ function setupNode(node) {
           `已清理 ${result.removed} 张图片，释放 ${formatSize(result.freed_bytes)}`
         );
       }
+      if (result.deleted_groups) {
+        parts.push(`删除 ${result.deleted_groups} 个空分组`);
+      }
       if (result.cleared) {
         parts.push(`清空 ${result.cleared} 条失效引用`);
       }

@@ -519,6 +519,23 @@ def cleanup_thumbnails() -> dict:
 
     conn = _connect()
     try:
+        empty_groups = [
+            row["id"]
+            for row in conn.execute(
+                "SELECT g.id FROM prompt_groups g "
+                "LEFT JOIN prompts p ON p.group_id = g.id "
+                "GROUP BY g.id HAVING COUNT(p.id) = 0"
+            ).fetchall()
+        ]
+        deleted_groups = 0
+        if empty_groups:
+            placeholders = ",".join("?" for _ in empty_groups)
+            conn.execute(
+                f"DELETE FROM prompt_groups WHERE id IN ({placeholders})",
+                empty_groups,
+            )
+            deleted_groups = len(empty_groups)
+
         referenced = _referenced_thumbnail_names(conn)
 
         cleared = 0
@@ -565,7 +582,12 @@ def cleanup_thumbnails() -> dict:
         removed += 1
         freed_bytes += size
 
-    return {"removed": removed, "freed_bytes": freed_bytes, "cleared": cleared}
+    return {
+        "removed": removed,
+        "freed_bytes": freed_bytes,
+        "cleared": cleared,
+        "deleted_groups": deleted_groups,
+    }
 
 
 def list_categories() -> list[dict]:
