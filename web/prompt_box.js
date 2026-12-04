@@ -240,6 +240,7 @@ function setupNode(node) {
         <span class="pb-editor-title pb-preview-title">预览提示词</span>
         <div class="pb-editor-head-actions">
           <span class="pb-preview-message"></span>
+          <button class="pb-btn pb-preview-copy" type="button">复制</button>
           <button class="pb-btn pb-primary pb-preview-save" type="button">保存</button>
           <button class="pb-btn pb-preview-close" type="button">关闭</button>
         </div>
@@ -304,6 +305,7 @@ function setupNode(node) {
     preview: root.querySelector(".pb-preview"),
     previewTitle: root.querySelector(".pb-preview-title"),
     previewContent: root.querySelector(".pb-preview-content"),
+    previewCopy: root.querySelector(".pb-preview-copy"),
     previewSave: root.querySelector(".pb-preview-save"),
     previewMessage: root.querySelector(".pb-preview-message"),
     previewClose: root.querySelector(".pb-preview-close"),
@@ -1165,6 +1167,26 @@ function setupNode(node) {
     showPreviewMessage("");
   }
 
+  async function copyPreview() {
+    const text = els.previewContent.value;
+    if (!text) {
+      showPreviewMessage("没有可复制的内容", true);
+      return;
+    }
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        els.previewContent.select();
+        document.execCommand("copy");
+      }
+      showPreviewMessage("已复制");
+    } catch (error) {
+      showPreviewMessage("复制失败", true);
+    }
+  }
+
   async function savePreview() {
     const prompt = state.previewPrompt;
     if (!prompt) return;
@@ -1350,6 +1372,7 @@ function setupNode(node) {
   els.statsOpen.addEventListener("click", () => openStats());
   els.statsClose.addEventListener("click", closeStats);
   els.previewClose.addEventListener("click", closePreview);
+  els.previewCopy.addEventListener("click", () => copyPreview());
   els.previewSave.addEventListener("click", () => savePreview());
 
   els.statsClean.addEventListener("click", async () => {
