@@ -186,7 +186,7 @@ function setupNode(node) {
         <span class="pb-editor-title">统计信息</span>
         <div class="pb-editor-head-actions">
           <span class="pb-stats-message"></span>
-          <button class="pb-btn pb-stats-clean" type="button">清理缩略图</button>
+          <button class="pb-btn pb-stats-clean" type="button">数据清理</button>
           <button class="pb-btn pb-stats-close" type="button">关闭</button>
         </div>
       </div>
@@ -1313,7 +1313,7 @@ function setupNode(node) {
     getHeight: () => Math.max(380, (node.size?.[1] ?? 560) - 96),
   });
 
-  const MIN_WIDTH = 500;
+  const MIN_WIDTH = 560;
 
   if (!node.size || node.size[0] < MIN_WIDTH) {
     node.setSize([MIN_WIDTH, 560]);
