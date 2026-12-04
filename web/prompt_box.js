@@ -1225,19 +1225,45 @@ function setupNode(node) {
     }, 250);
   });
 
+  function closeFilterMenus(except = null) {
+    for (const menu of [els.categoryMenu, els.tagMenu, els.sortMenu]) {
+      if (menu !== except) menu.hidden = true;
+    }
+  }
+
   els.categoryBtn.addEventListener("click", (event) => {
     event.stopPropagation();
+    closeFilterMenus(els.categoryMenu);
     els.categoryMenu.hidden = !els.categoryMenu.hidden;
   });
 
   els.tagBtn.addEventListener("click", (event) => {
     event.stopPropagation();
+    closeFilterMenus(els.tagMenu);
     els.tagMenu.hidden = !els.tagMenu.hidden;
   });
 
   els.sortBtn.addEventListener("click", (event) => {
     event.stopPropagation();
+    closeFilterMenus(els.sortMenu);
     els.sortMenu.hidden = !els.sortMenu.hidden;
+  });
+
+  document.addEventListener("click", (event) => {
+    const filters = [
+      [els.categoryBtn, els.categoryMenu],
+      [els.tagBtn, els.tagMenu],
+      [els.sortBtn, els.sortMenu],
+    ];
+    for (const [button, menu] of filters) {
+      if (
+        !menu.hidden &&
+        !button.contains(event.target) &&
+        !menu.contains(event.target)
+      ) {
+        menu.hidden = true;
+      }
+    }
   });
 
   root.addEventListener("click", (event) => {

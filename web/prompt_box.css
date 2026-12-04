@@ -43,7 +43,7 @@
 
 .pb-category-filter {
   flex: 0 0 auto;
-  width: 108px;
+  width: 82px;
   position: relative;
 }
 
@@ -53,6 +53,7 @@
   justify-content: space-between;
   gap: 6px;
   width: 100%;
+  height: 26px;
   padding: 5px 8px;
   background: #202027;
   border: 1px solid var(--pb-border);
@@ -67,7 +68,8 @@
   background: #2a2a33;
 }
 
-.pb-filter-label {
+.pb-filter-label,
+.pb-tag-filter-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -179,6 +181,7 @@
   width: 28px;
   height: 26px;
   padding: 0;
+  flex: 0 0 auto;
 }
 
 .pb-icon-btn svg {
@@ -273,6 +276,7 @@
 .pb-thumb {
   width: 88px;
   height: 88px;
+  align-self: center;
   border-radius: 6px;
   overflow: hidden;
   background: transparent;
@@ -677,7 +681,7 @@
 
 .pb-tag-filter {
   flex: 0 0 auto;
-  width: 112px;
+  width: 82px;
   position: relative;
 }
 
