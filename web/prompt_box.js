@@ -363,6 +363,47 @@ function setupNode(node) {
     }
   }
 
+  const hoverPreview = document.createElement("div");
+  hoverPreview.className = "pb-hover-preview";
+  hoverPreview.hidden = true;
+  document.body.appendChild(hoverPreview);
+
+  function positionHoverPreview(event) {
+    const pad = 16;
+    const rect = hoverPreview.getBoundingClientRect();
+    let left = event.clientX + pad;
+    let top = event.clientY + pad;
+    if (left + rect.width > window.innerWidth - 8) {
+      left = event.clientX - rect.width - pad;
+    }
+    if (top + rect.height > window.innerHeight - 8) {
+      top = event.clientY - rect.height - pad;
+    }
+    hoverPreview.style.left = `${Math.max(8, left)}px`;
+    hoverPreview.style.top = `${Math.max(8, top)}px`;
+  }
+
+  function showHoverPreview(event, src) {
+    if (!src) return;
+    hoverPreview.innerHTML = "";
+    const big = document.createElement("img");
+    big.src = src;
+    big.alt = "缩略图大图";
+    hoverPreview.appendChild(big);
+    hoverPreview.hidden = false;
+    positionHoverPreview(event);
+  }
+
+  function hideHoverPreview() {
+    hoverPreview.hidden = true;
+  }
+
+  function attachThumbHover(img, src) {
+    img.addEventListener("mouseenter", (event) => showHoverPreview(event, src));
+    img.addEventListener("mousemove", positionHoverPreview);
+    img.addEventListener("mouseleave", hideHoverPreview);
+  }
+
   function buildTagChip(name, onRemove) {
     const chip = document.createElement("span");
     chip.className = "pb-chip";
@@ -587,6 +628,7 @@ function setupNode(node) {
         img.remove();
         thumb.textContent = initial;
       });
+      attachThumbHover(img, thumbSrc);
       thumb.appendChild(img);
     } else {
       thumb.textContent = initial;
@@ -662,6 +704,7 @@ function setupNode(node) {
         img.remove();
         groupThumb.textContent = groupInitial;
       });
+      attachThumbHover(img, groupThumbSrc);
       groupThumb.appendChild(img);
     } else {
       groupThumb.textContent = groupInitial;

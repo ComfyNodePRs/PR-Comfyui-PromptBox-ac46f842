@@ -703,8 +703,7 @@
 }
 
 .pb-chip {
-  display: inline-flex;
-  align-items: center;
+  display: inline-flex;  align-items: center;
   gap: 3px;
   max-width: 100%;
   padding: 1px 6px;
@@ -764,6 +763,28 @@
 
 .pb-preview-tags:empty {
   display: none;
+}
+
+.pb-hover-preview {
+  position: fixed;
+  z-index: 10000;
+  pointer-events: none;
+  padding: 4px;
+  background: #141418;
+  border: 1px solid var(--pb-border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.pb-hover-preview[hidden] {
+  display: none;
+}
+
+.pb-hover-preview img {
+  display: block;
+  max-width: 320px;
+  max-height: 320px;
+  border-radius: 6px;
 }
 
 .pb-suggest {
