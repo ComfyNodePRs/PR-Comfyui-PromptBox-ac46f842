@@ -127,11 +127,11 @@ function setupNode(node) {
       </label>
       <label class="pb-field">
         <span>分类</span>
-        <input class="pb-input-category" type="text" placeholder="如：人物 / 风景 / 风格" />
+        <input class="pb-input-category" type="text" placeholder="文生图 / 图片编辑 / 文生视频" />
       </label>
       <label class="pb-field">
         <span>分组</span>
-        <input class="pb-input-group" type="text" placeholder="选择或输入分组名，可留空" />
+        <input class="pb-input-group" type="text" placeholder="人物 / 风景 / 风格" />
       </label>
       <label class="pb-field">
         <span>提示词内容</span>
