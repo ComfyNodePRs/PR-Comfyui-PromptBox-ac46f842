@@ -681,6 +681,17 @@
   position: relative;
 }
 
+.pb-sort-filter {
+  flex: 0 0 auto;
+  position: relative;
+}
+
+.pb-sort-menu {
+  left: auto;
+  right: 0;
+  min-width: 130px;
+}
+
 .pb-filter-empty {
   padding: 6px 8px;
   font-size: 12px;

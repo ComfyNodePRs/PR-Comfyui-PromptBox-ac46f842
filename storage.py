@@ -12,6 +12,14 @@ from datetime import datetime
 
 DEFAULT_CATEGORY = "未分类"
 THUMBNAIL_PREFIX = "/prompt_box/thumbnail/"
+SORT_ORDERS = {
+    "updated_desc": "p.updated_at DESC, p.id DESC",
+    "updated_asc": "p.updated_at ASC, p.id ASC",
+    "created_desc": "p.created_at DESC, p.id DESC",
+    "created_asc": "p.created_at ASC, p.id ASC",
+    "title_asc": "p.title COLLATE NOCASE ASC, p.id ASC",
+    "title_desc": "p.title COLLATE NOCASE DESC, p.id DESC",
+}
 
 _LOCK = threading.Lock()
 _initialized = False
@@ -287,6 +295,7 @@ def list_prompts(
     category: str | None = None,
     keyword: str | None = None,
     tags: list[str] | None = None,
+    sort: str | None = None,
 ) -> list[dict]:
     init_db()
 
@@ -317,7 +326,8 @@ def list_prompts(
         params.extend(names)
         params.append(len(names))
 
-    sql += " ORDER BY p.updated_at DESC, p.id DESC"
+    order = SORT_ORDERS.get(sort or "", SORT_ORDERS["updated_desc"])
+    sql += f" ORDER BY {order}"
 
     conn = _connect()
     try:

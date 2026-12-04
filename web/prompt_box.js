@@ -67,9 +67,21 @@ function setupNode(node) {
   hideWidget(textWidget);
   hideWidget(idWidget);
 
+  const SORT_OPTIONS = [
+    { value: "updated_asc", label: "更新时间升序" },
+    { value: "updated_desc", label: "更新时间降序" },
+    { value: "title_asc", label: "标题升序" },
+    { value: "title_desc", label: "标题降序" },
+  ];
+  const SORT_KEY = "promptbox_sort";
+  const savedSort = window.localStorage.getItem(SORT_KEY);
+
   const state = {
     keyword: "",
     category: "",
+    sort: SORT_OPTIONS.some((option) => option.value === savedSort)
+      ? savedSort
+      : "updated_desc",
     prompts: [],
     categories: [],
     groups: [],
@@ -111,6 +123,15 @@ function setupNode(node) {
           <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
         </svg>
       </button>
+      <div class="pb-sort-filter">
+        <button class="pb-btn pb-icon-btn pb-sort-btn" type="button" title="排序">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6h11M4 12h7M4 18h4" />
+            <path d="M17 10v9M14 16l3 3 3-3" />
+          </svg>
+        </button>
+        <div class="pb-filter-menu pb-sort-menu" hidden></div>
+      </div>
       <button class="pb-btn pb-stats-open" type="button">统计</button>
       <button class="pb-btn pb-primary pb-add" type="button">+ 新增</button>
     </div>
@@ -238,6 +259,8 @@ function setupNode(node) {
     tagBtn: root.querySelector(".pb-tag-btn"),
     tagLabel: root.querySelector(".pb-tag-filter-label"),
     tagMenu: root.querySelector(".pb-tag-menu"),
+    sortBtn: root.querySelector(".pb-sort-btn"),
+    sortMenu: root.querySelector(".pb-sort-menu"),
     locate: root.querySelector(".pb-locate-btn"),
     statsOpen: root.querySelector(".pb-stats-open"),
     add: root.querySelector(".pb-add"),
@@ -404,6 +427,29 @@ function setupNode(node) {
         loadAll();
       });
       els.tagMenu.appendChild(item);
+    }
+  }
+
+  function renderSort() {
+    const current =
+      SORT_OPTIONS.find((option) => option.value === state.sort) ||
+      SORT_OPTIONS[0];
+    els.sortBtn.title = `排序：${current.label}`;
+
+    els.sortMenu.innerHTML = "";
+    for (const option of SORT_OPTIONS) {
+      const item = document.createElement("div");
+      item.className = "pb-filter-item";
+      if (option.value === state.sort) item.classList.add("pb-filter-item-active");
+      item.textContent = option.label;
+      item.addEventListener("click", () => {
+        state.sort = option.value;
+        window.localStorage.setItem(SORT_KEY, option.value);
+        els.sortMenu.hidden = true;
+        renderSort();
+        loadAll();
+      });
+      els.sortMenu.appendChild(item);
     }
   }
 
@@ -857,6 +903,7 @@ function setupNode(node) {
     if (state.keyword) params.set("keyword", state.keyword);
     if (state.category) params.set("category", state.category);
     if (state.selectedTags.length) params.set("tags", state.selectedTags.join(","));
+    if (state.sort) params.set("sort", state.sort);
     const query = params.toString();
 
     try {
@@ -1188,6 +1235,11 @@ function setupNode(node) {
     els.tagMenu.hidden = !els.tagMenu.hidden;
   });
 
+  els.sortBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    els.sortMenu.hidden = !els.sortMenu.hidden;
+  });
+
   root.addEventListener("click", (event) => {
     if (
       !els.categoryMenu.hidden &&
@@ -1202,6 +1254,13 @@ function setupNode(node) {
       !els.tagMenu.contains(event.target)
     ) {
       els.tagMenu.hidden = true;
+    }
+    if (
+      !els.sortMenu.hidden &&
+      !els.sortBtn.contains(event.target) &&
+      !els.sortMenu.contains(event.target)
+    ) {
+      els.sortMenu.hidden = true;
     }
   });
 
@@ -1335,6 +1394,7 @@ function setupNode(node) {
   };
 
   renderThumbPreview();
+  renderSort();
   loadAll();
 }
 

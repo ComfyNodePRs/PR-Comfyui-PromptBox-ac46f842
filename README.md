@@ -11,6 +11,7 @@ ComfyUI 提示词管理节点：把提示词管理面板直接嵌入节点内部
 - 自定义标签：一条提示词可挂多个标签，支持标签筛选（多选时按「同时包含」匹配）
 - 分组缩略图：分组头显示缩略图，可在分组编辑面板设置
 - 按标题或内容搜索
+- 排序设置：更新时间升/降序、标题升/降序，选择会记住
 - 缩略图支持手动填写 URL 或本地上传（自动压缩至短边 512）
 - 一键清理空分组及其缩略图，并清理未被任何提示词或分组引用的缩略图
 - 加载列表时若缩略图文件已丢失，自动清空对应字段
@@ -71,7 +72,7 @@ D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI\user\PromptBox\
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/prompt_box/prompts` | 列表，支持 `category`、`keyword`、`tags`（逗号分隔，多标签按 AND 匹配）参数，返回含 `group_id`、`group_name`、`tags` |
+| GET | `/prompt_box/prompts` | 列表，支持 `category`、`keyword`、`tags`（逗号分隔，多标签按 AND 匹配）、`sort`（如 `updated_desc`）参数，返回含 `group_id`、`group_name`、`tags` |
 | POST | `/prompt_box/prompts` | 新增提示词，payload 支持 `group_name`（不存在时自动创建分组）、`tags` 数组 |
 | PUT | `/prompt_box/prompts/{id}` | 更新提示词，payload 支持 `group_name`、`tags` |
 | DELETE | `/prompt_box/prompts/{id}` | 删除提示词 |
