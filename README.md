@@ -8,6 +8,7 @@ ComfyUI 提示词管理节点：把提示词管理面板直接嵌入节点内部
 - 新增 / 编辑 / 删除提示词
 - 分类管理与分类筛选
 - 分组管理：分类下的二级分组，列表按分组折叠展示
+- 自定义标签：一条提示词可挂多个标签，支持标签筛选（多选时按「同时包含」匹配）
 - 分组缩略图：分组头显示缩略图，可在分组编辑面板设置
 - 按标题或内容搜索
 - 缩略图支持手动填写 URL 或本地上传（自动压缩至短边 512）
@@ -64,14 +65,17 @@ D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI\user\PromptBox\
 
 删除分组不会删除提示词，组内提示词会变为未分组。备份时只需复制整个 `user\PromptBox\` 文件夹。
 
+标签使用 `prompt_tags`（标签名，全局唯一）与 `prompt_tag_map`（提示词-标签关联）两张表；无人使用的标签会在保存、删除提示词时自动回收。
+
 ## HTTP 接口
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/prompt_box/prompts` | 列表，支持 `category`、`keyword` 参数，返回含 `group_id`、`group_name` |
-| POST | `/prompt_box/prompts` | 新增提示词，payload 支持 `group_name`（不存在时自动创建分组） |
-| PUT | `/prompt_box/prompts/{id}` | 更新提示词，payload 支持 `group_name` |
+| GET | `/prompt_box/prompts` | 列表，支持 `category`、`keyword`、`tags`（逗号分隔，多标签按 AND 匹配）参数，返回含 `group_id`、`group_name`、`tags` |
+| POST | `/prompt_box/prompts` | 新增提示词，payload 支持 `group_name`（不存在时自动创建分组）、`tags` 数组 |
+| PUT | `/prompt_box/prompts/{id}` | 更新提示词，payload 支持 `group_name`、`tags` |
 | DELETE | `/prompt_box/prompts/{id}` | 删除提示词 |
+| GET | `/prompt_box/tags` | 标签列表及使用计数 |
 | GET | `/prompt_box/categories` | 分类及数量统计 |
 | GET | `/prompt_box/groups` | 分组列表及数量，支持 `category` 参数 |
 | POST | `/prompt_box/groups` | 新建分组（`category` + `name`，可选 `thumbnail`） |

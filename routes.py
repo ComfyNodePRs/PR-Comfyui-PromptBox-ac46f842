@@ -54,7 +54,9 @@ def _error(message: str, status: int = 400) -> web.Response:
     return web.json_response({"error": message}, status=status)
 
 
-def _parse_prompt_payload(data: dict) -> tuple[str, str, str, str, str] | None:
+def _parse_prompt_payload(
+    data: dict,
+) -> tuple[str, str, str, str, str, list[str]] | None:
     content = str(data.get("content") or "").strip()
     if not content:
         return None
@@ -67,16 +69,29 @@ def _parse_prompt_payload(data: dict) -> tuple[str, str, str, str, str] | None:
     thumbnail = str(data.get("thumbnail") or "").strip()[:2048]
     group_name = str(data.get("group_name") or "").strip()[:64]
 
-    return title, content, category, thumbnail, group_name
+    raw_tags = data.get("tags") or []
+    if not isinstance(raw_tags, (list, tuple)):
+        raw_tags = []
+    tags = [str(tag or "").strip()[:32] for tag in raw_tags]
+    tags = [tag for tag in tags if tag]
+
+    return title, content, category, thumbnail, group_name, tags
 
 
 @routes.get("/prompt_box/prompts")
 async def list_prompts(request: web.Request) -> web.Response:
     category = request.query.get("category") or None
     keyword = request.query.get("keyword") or None
+    raw_tags = request.query.get("tags") or ""
+    tags = [tag.strip() for tag in raw_tags.split(",") if tag.strip()]
 
-    items = storage.list_prompts(category=category, keyword=keyword)
+    items = storage.list_prompts(category=category, keyword=keyword, tags=tags)
     return web.json_response({"prompts": items})
+
+
+@routes.get("/prompt_box/tags")
+async def list_tags(request: web.Request) -> web.Response:
+    return web.json_response({"tags": storage.list_tags()})
 
 
 @routes.post("/prompt_box/prompts")

@@ -73,12 +73,15 @@ function setupNode(node) {
     prompts: [],
     categories: [],
     groups: [],
+    tags: [],
+    selectedTags: [],
     collapsed: new Set(),
     selectedId: Number(idWidget?.value || 0) || 0,
     editingId: null,
     thumbUrl: "",
     editingGroupId: null,
     groupThumbUrl: "",
+    editingTags: [],
     previewPrompt: null,
   };
 
@@ -93,6 +96,13 @@ function setupNode(node) {
           <span class="pb-filter-arrow">▾</span>
         </button>
         <div class="pb-filter-menu" hidden></div>
+      </div>
+      <div class="pb-tag-filter pb-filter">
+        <button class="pb-filter-btn pb-tag-btn" type="button">
+          <span class="pb-tag-filter-label">全部标签</span>
+          <span class="pb-filter-arrow">▾</span>
+        </button>
+        <div class="pb-filter-menu pb-tag-menu" hidden></div>
       </div>
       <button class="pb-btn pb-icon-btn pb-locate-btn" type="button" title="定位当前选中的提示词">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -126,6 +136,13 @@ function setupNode(node) {
       <label class="pb-field">
         <span>分组</span>
         <input class="pb-input-group" type="text" placeholder="人物 / 风景 / 风格" />
+      </label>
+      <label class="pb-field">
+        <span>标签</span>
+        <div class="pb-tag-edit">
+          <div class="pb-tag-chips"></div>
+          <input class="pb-input-tags" type="text" placeholder="输入后回车添加，可多个" />
+        </div>
       </label>
       <label class="pb-field">
         <span>提示词内容</span>
@@ -178,6 +195,7 @@ function setupNode(node) {
           <div class="pb-stat"><span class="pb-stat-label">提示词</span><span class="pb-stat-value pb-stat-prompts">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">分类</span><span class="pb-stat-value pb-stat-categories">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">分组</span><span class="pb-stat-value pb-stat-groups">-</span></div>
+          <div class="pb-stat"><span class="pb-stat-label">标签</span><span class="pb-stat-value pb-stat-tags">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">缩略图</span><span class="pb-stat-value pb-stat-thumbs">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">数据库</span><span class="pb-stat-value pb-stat-db">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">可清理</span><span class="pb-stat-value pb-stat-orphans">-</span></div>
@@ -189,6 +207,10 @@ function setupNode(node) {
         <div class="pb-stats-section">
           <div class="pb-stats-title">分组分布</div>
           <div class="pb-stats-list pb-stats-groups-list"></div>
+        </div>
+        <div class="pb-stats-section">
+          <div class="pb-stats-title">标签分布</div>
+          <div class="pb-stats-list pb-stats-tags-list"></div>
         </div>
       </div>
     </div>
@@ -202,6 +224,7 @@ function setupNode(node) {
         </div>
       </div>
       <div class="pb-editor-body">
+        <div class="pb-preview-tags"></div>
         <textarea class="pb-preview-content" placeholder="提示词内容"></textarea>
       </div>
     </div>
@@ -212,6 +235,9 @@ function setupNode(node) {
     categoryBtn: root.querySelector(".pb-category-btn"),
     categoryLabel: root.querySelector(".pb-filter-label"),
     categoryMenu: root.querySelector(".pb-filter-menu"),
+    tagBtn: root.querySelector(".pb-tag-btn"),
+    tagLabel: root.querySelector(".pb-tag-filter-label"),
+    tagMenu: root.querySelector(".pb-tag-menu"),
     locate: root.querySelector(".pb-locate-btn"),
     statsOpen: root.querySelector(".pb-stats-open"),
     add: root.querySelector(".pb-add"),
@@ -222,6 +248,8 @@ function setupNode(node) {
     inputTitle: root.querySelector(".pb-input-title"),
     inputCategory: root.querySelector(".pb-input-category"),
     inputGroup: root.querySelector(".pb-input-group"),
+    tagChips: root.querySelector(".pb-tag-chips"),
+    inputTags: root.querySelector(".pb-input-tags"),
     inputContent: root.querySelector(".pb-input-content"),
     inputThumbUrl: root.querySelector(".pb-input-thumb-url"),
     inputThumbFile: root.querySelector(".pb-input-thumb-file"),
@@ -242,11 +270,14 @@ function setupNode(node) {
     statsPrompts: root.querySelector(".pb-stat-prompts"),
     statsCategories: root.querySelector(".pb-stat-categories"),
     statsGroups: root.querySelector(".pb-stat-groups"),
+    statsTags: root.querySelector(".pb-stat-tags"),
     statsThumbs: root.querySelector(".pb-stat-thumbs"),
     statsDb: root.querySelector(".pb-stat-db"),
     statsOrphans: root.querySelector(".pb-stat-orphans"),
     statsCatsList: root.querySelector(".pb-stats-cats"),
     statsGroupsList: root.querySelector(".pb-stats-groups-list"),
+    statsTagsList: root.querySelector(".pb-stats-tags-list"),
+    previewTags: root.querySelector(".pb-preview-tags"),
     preview: root.querySelector(".pb-preview"),
     previewTitle: root.querySelector(".pb-preview-title"),
     previewContent: root.querySelector(".pb-preview-content"),
@@ -307,6 +338,95 @@ function setupNode(node) {
       });
       els.categoryMenu.appendChild(item);
     }
+  }
+
+  function buildTagChip(name, onRemove) {
+    const chip = document.createElement("span");
+    chip.className = "pb-chip";
+    const text = document.createElement("span");
+    text.textContent = name;
+    chip.appendChild(text);
+    if (onRemove) {
+      const close = document.createElement("span");
+      close.className = "pb-chip-close";
+      close.textContent = "×";
+      close.addEventListener("click", (event) => {
+        event.stopPropagation();
+        onRemove(name);
+      });
+      chip.appendChild(close);
+    }
+    return chip;
+  }
+
+  function renderTagFilter() {
+    els.tagLabel.textContent = state.selectedTags.length
+      ? `标签 (${state.selectedTags.length})`
+      : "全部标签";
+
+    els.tagMenu.innerHTML = "";
+    if (!state.tags.length) {
+      const empty = document.createElement("div");
+      empty.className = "pb-filter-empty";
+      empty.textContent = "暂无标签";
+      els.tagMenu.appendChild(empty);
+      return;
+    }
+
+    const clear = document.createElement("div");
+    clear.className = "pb-filter-item";
+    clear.textContent = "清除标签筛选";
+    clear.addEventListener("click", () => {
+      state.selectedTags = [];
+      els.tagMenu.hidden = true;
+      renderTagFilter();
+      loadAll();
+    });
+    els.tagMenu.appendChild(clear);
+
+    for (const tag of state.tags) {
+      const item = document.createElement("div");
+      item.className = "pb-filter-item";
+      if (state.selectedTags.includes(tag.name)) {
+        item.classList.add("pb-filter-item-active");
+      }
+      item.textContent = `${tag.name} (${tag.count})`;
+      item.title = item.textContent;
+      item.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const index = state.selectedTags.indexOf(tag.name);
+        if (index >= 0) {
+          state.selectedTags.splice(index, 1);
+        } else {
+          state.selectedTags.push(tag.name);
+        }
+        renderTagFilter();
+        loadAll();
+      });
+      els.tagMenu.appendChild(item);
+    }
+  }
+
+  function renderEditingTags() {
+    els.tagChips.innerHTML = "";
+    for (const tag of state.editingTags) {
+      els.tagChips.appendChild(
+        buildTagChip(tag, (name) => {
+          state.editingTags = state.editingTags.filter((item) => item !== name);
+          renderEditingTags();
+        })
+      );
+    }
+  }
+
+  function addEditingTag(raw) {
+    const name = String(raw || "").trim().slice(0, 32);
+    if (!name) return;
+    if (!state.editingTags.some((tag) => tag.toLowerCase() === name.toLowerCase())) {
+      state.editingTags.push(name);
+    }
+    els.inputTags.value = "";
+    renderEditingTags();
   }
 
   function attachSuggestions(input, getOptions) {
@@ -383,6 +503,25 @@ function setupNode(node) {
       },
     }));
   });
+  attachSuggestions(els.inputTags, () =>
+    state.tags.map((tag) => ({
+      value: tag.name,
+      label: `${tag.name} (${tag.count})`,
+      onPick: () => addEditingTag(tag.name),
+    }))
+  );
+
+  els.inputTags.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === "," || event.key === "，") {
+      event.preventDefault();
+      addEditingTag(els.inputTags.value);
+      return;
+    }
+    if (event.key === "Backspace" && !els.inputTags.value && state.editingTags.length) {
+      state.editingTags.pop();
+      renderEditingTags();
+    }
+  });
 
   function buildCard(prompt) {
     const card = document.createElement("div");
@@ -419,6 +558,23 @@ function setupNode(node) {
     content.textContent = prompt.content || "";
 
     info.append(title, content);
+
+    const tags = prompt.tags || [];
+    if (tags.length) {
+      const tagRow = document.createElement("div");
+      tagRow.className = "pb-card-tags";
+      for (const tag of tags.slice(0, 3)) {
+        tagRow.appendChild(buildTagChip(tag));
+      }
+      if (tags.length > 3) {
+        const more = document.createElement("span");
+        more.className = "pb-chip pb-chip-more";
+        more.textContent = `+${tags.length - 3}`;
+        more.title = tags.slice(3).join("、");
+        tagRow.appendChild(more);
+      }
+      info.appendChild(tagRow);
+    }
 
     card.addEventListener("click", () => applySelection(prompt.id, prompt.content));
 
@@ -616,7 +772,7 @@ function setupNode(node) {
       const empty = document.createElement("div");
       empty.className = "pb-empty";
       empty.textContent =
-        state.keyword || state.category
+        state.keyword || state.category || state.selectedTags.length
           ? "没有匹配的提示词"
           : "还没有提示词，点击右上角「+ 新增」开始保存";
       els.list.appendChild(empty);
@@ -675,6 +831,9 @@ function setupNode(node) {
     els.inputTitle.value = prompt?.title || "";
     els.inputCategory.value = prompt?.category || "";
     els.inputGroup.value = prompt?.group_name || "";
+    state.editingTags = [...(prompt?.tags || [])];
+    els.inputTags.value = "";
+    renderEditingTags();
     els.inputContent.value = prompt?.content || "";
     els.inputThumbUrl.value = state.thumbUrl;
     els.inputThumbFile.value = "";
@@ -688,6 +847,8 @@ function setupNode(node) {
     els.editor.hidden = true;
     state.editingId = null;
     state.thumbUrl = "";
+    state.editingTags = [];
+    renderEditingTags();
     setStatus("");
   }
 
@@ -695,17 +856,20 @@ function setupNode(node) {
     const params = new URLSearchParams();
     if (state.keyword) params.set("keyword", state.keyword);
     if (state.category) params.set("category", state.category);
+    if (state.selectedTags.length) params.set("tags", state.selectedTags.join(","));
     const query = params.toString();
 
     try {
-      const [listResult, categoryResult, groupResult] = await Promise.all([
+      const [listResult, categoryResult, groupResult, tagResult] = await Promise.all([
         requestJson(`${API_BASE}/prompts${query ? `?${query}` : ""}`),
         requestJson(`${API_BASE}/categories`),
         requestJson(`${API_BASE}/groups`),
+        requestJson(`${API_BASE}/tags`),
       ]);
       state.prompts = listResult.prompts || [];
       state.categories = categoryResult.categories || [];
       state.groups = groupResult.groups || [];
+      state.tags = tagResult.tags || [];
       setStatus("");
     } catch (error) {
       setStatus(`加载失败：${error.message}`);
@@ -713,6 +877,7 @@ function setupNode(node) {
     }
 
     renderCategories();
+    renderTagFilter();
     renderList();
   }
 
@@ -729,6 +894,7 @@ function setupNode(node) {
       group_name: els.inputGroup.value.trim(),
       content,
       thumbnail: state.thumbUrl,
+      tags: [...state.editingTags],
     };
 
     const editingId = state.editingId;
@@ -826,6 +992,7 @@ function setupNode(node) {
     els.statsPrompts.textContent = String(stats.prompt_count ?? 0);
     els.statsCategories.textContent = String(stats.category_count ?? 0);
     els.statsGroups.textContent = String(stats.group_count ?? 0);
+    els.statsTags.textContent = String(stats.tag_count ?? 0);
     els.statsThumbs.textContent = `${stats.thumbnail_count ?? 0} 张 / ${formatSize(
       stats.thumbnail_bytes
     )}`;
@@ -845,6 +1012,13 @@ function setupNode(node) {
       els.statsGroupsList,
       (stats.groups || []).map((item) => ({
         label: `${item.category} / ${item.name}`,
+        value: String(item.count),
+      }))
+    );
+    fillStatRows(
+      els.statsTagsList,
+      (stats.tags || []).map((item) => ({
+        label: item.name,
         value: String(item.count),
       }))
     );
@@ -886,6 +1060,10 @@ function setupNode(node) {
   function openPreview(prompt) {
     state.previewPrompt = prompt;
     els.previewTitle.textContent = prompt.title || "(无标题)";
+    els.previewTags.innerHTML = "";
+    for (const tag of prompt.tags || []) {
+      els.previewTags.appendChild(buildTagChip(tag));
+    }
     els.previewContent.value = prompt.content || "";
     showPreviewMessage("");
     els.preview.hidden = false;
@@ -918,6 +1096,7 @@ function setupNode(node) {
           group_name: prompt.group_name || "",
           content,
           thumbnail: prompt.thumbnail,
+          tags: prompt.tags || [],
         }),
       });
       const saved = result.prompt;
@@ -959,9 +1138,13 @@ function setupNode(node) {
     }
 
     let card = findSelectedCard();
-    if (!card && (state.keyword || state.category)) {
+    if (
+      !card &&
+      (state.keyword || state.category || state.selectedTags.length)
+    ) {
       state.keyword = "";
       state.category = "";
+      state.selectedTags = [];
       els.search.value = "";
       await loadAll();
       card = findSelectedCard();
@@ -1000,6 +1183,11 @@ function setupNode(node) {
     els.categoryMenu.hidden = !els.categoryMenu.hidden;
   });
 
+  els.tagBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    els.tagMenu.hidden = !els.tagMenu.hidden;
+  });
+
   root.addEventListener("click", (event) => {
     if (
       !els.categoryMenu.hidden &&
@@ -1007,6 +1195,13 @@ function setupNode(node) {
       !els.categoryMenu.contains(event.target)
     ) {
       els.categoryMenu.hidden = true;
+    }
+    if (
+      !els.tagMenu.hidden &&
+      !els.tagBtn.contains(event.target) &&
+      !els.tagMenu.contains(event.target)
+    ) {
+      els.tagMenu.hidden = true;
     }
   });
 

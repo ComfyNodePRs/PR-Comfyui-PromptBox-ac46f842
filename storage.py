@@ -112,6 +112,27 @@ def init_db() -> None:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_prompts_group ON prompts(group_id)"
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS prompt_tags (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS prompt_tag_map (
+                    prompt_id INTEGER NOT NULL,
+                    tag_id INTEGER NOT NULL,
+                    PRIMARY KEY (prompt_id, tag_id)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_prompt_tag_map_tag "
+                "ON prompt_tag_map(tag_id)"
+            )
             conn.commit()
         finally:
             conn.close()
@@ -184,7 +205,89 @@ def _ensure_group(conn: sqlite3.Connection, category: str, name: str) -> int | N
     return cursor.lastrowid
 
 
-def list_prompts(category: str | None = None, keyword: str | None = None) -> list[dict]:
+def _normalize_tags(tags: list[str] | None) -> list[str]:
+    """去空格、去重（忽略大小写）、限制长度与数量。"""
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in tags or []:
+        name = str(raw or "").strip()[:32]
+        if not name:
+            continue
+        key = name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(name)
+        if len(result) >= 50:
+            break
+    return result
+
+
+def _sync_prompt_tags(
+    conn: sqlite3.Connection, prompt_id: int, tags: list[str] | None
+) -> None:
+    """用给定标签替换提示词的标签关联，并清理无引用的标签。"""
+    conn.execute("DELETE FROM prompt_tag_map WHERE prompt_id = ?", (prompt_id,))
+    for name in _normalize_tags(tags):
+        conn.execute("INSERT OR IGNORE INTO prompt_tags (name) VALUES (?)", (name,))
+        row = conn.execute(
+            "SELECT id FROM prompt_tags WHERE name = ?", (name,)
+        ).fetchone()
+        if row:
+            conn.execute(
+                "INSERT OR IGNORE INTO prompt_tag_map (prompt_id, tag_id) "
+                "VALUES (?, ?)",
+                (prompt_id, row["id"]),
+            )
+    conn.execute(
+        "DELETE FROM prompt_tags WHERE id NOT IN "
+        "(SELECT tag_id FROM prompt_tag_map)"
+    )
+
+
+def _attach_tags(conn: sqlite3.Connection, items: list[dict]) -> None:
+    """为提示词列表补充 tags 字段（按名称排序）。"""
+    if not items:
+        return
+
+    ids = [item["id"] for item in items]
+    placeholders = ",".join("?" for _ in ids)
+    rows = conn.execute(
+        "SELECT m.prompt_id, t.name FROM prompt_tag_map m "
+        "JOIN prompt_tags t ON t.id = m.tag_id "
+        f"WHERE m.prompt_id IN ({placeholders}) ORDER BY t.name",
+        ids,
+    ).fetchall()
+
+    mapping: dict[int, list[str]] = {}
+    for row in rows:
+        mapping.setdefault(row["prompt_id"], []).append(row["name"])
+
+    for item in items:
+        item["tags"] = mapping.get(item["id"], [])
+
+
+def list_tags() -> list[dict]:
+    """标签列表及使用计数。"""
+    init_db()
+
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT t.id, t.name, COUNT(m.prompt_id) AS count "
+            "FROM prompt_tags t LEFT JOIN prompt_tag_map m ON m.tag_id = t.id "
+            "GROUP BY t.id, t.name ORDER BY count DESC, t.name"
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def list_prompts(
+    category: str | None = None,
+    keyword: str | None = None,
+    tags: list[str] | None = None,
+) -> list[dict]:
     init_db()
 
     sql = (
@@ -203,12 +306,24 @@ def list_prompts(category: str | None = None, keyword: str | None = None) -> lis
         like = f"%{keyword}%"
         params.extend([like, like])
 
+    names = _normalize_tags(tags)
+    if names:
+        placeholders = ",".join("?" for _ in names)
+        sql += (
+            " AND (SELECT COUNT(DISTINCT t.id) FROM prompt_tag_map m "
+            "JOIN prompt_tags t ON t.id = m.tag_id "
+            f"WHERE m.prompt_id = p.id AND t.name IN ({placeholders})) = ?"
+        )
+        params.extend(names)
+        params.append(len(names))
+
     sql += " ORDER BY p.updated_at DESC, p.id DESC"
 
     conn = _connect()
     try:
         rows = conn.execute(sql, params).fetchall()
         items = [_row_to_dict(row) for row in rows]
+        _attach_tags(conn, items)
         _clear_missing_thumbnails(conn, "prompts", items)
         return items
     finally:
@@ -230,6 +345,7 @@ def get_prompt(prompt_id: int) -> dict | None:
             return None
 
         item = _row_to_dict(row)
+        _attach_tags(conn, [item])
         _clear_missing_thumbnails(conn, "prompts", [item])
         return item
     finally:
@@ -242,6 +358,7 @@ def create_prompt(
     category: str,
     thumbnail: str,
     group_name: str = "",
+    tags: list[str] | None = None,
 ) -> dict:
     init_db()
 
@@ -258,6 +375,7 @@ def create_prompt(
             """,
             (title, content, category, thumbnail or "", group_id, now, now),
         )
+        _sync_prompt_tags(conn, cursor.lastrowid, tags)
         conn.commit()
         row = conn.execute(
             "SELECT p.*, g.name AS group_name "
@@ -265,7 +383,9 @@ def create_prompt(
             "WHERE p.id = ?",
             (cursor.lastrowid,),
         ).fetchone()
-        return _row_to_dict(row)
+        item = _row_to_dict(row)
+        _attach_tags(conn, [item])
+        return item
     finally:
         conn.close()
 
@@ -277,6 +397,7 @@ def update_prompt(
     category: str,
     thumbnail: str,
     group_name: str = "",
+    tags: list[str] | None = None,
 ) -> dict | None:
     init_db()
 
@@ -299,6 +420,7 @@ def update_prompt(
             """,
             (title, content, category, thumbnail or "", group_id, _now(), prompt_id),
         )
+        _sync_prompt_tags(conn, prompt_id, tags)
         conn.commit()
         row = conn.execute(
             "SELECT p.*, g.name AS group_name "
@@ -306,7 +428,9 @@ def update_prompt(
             "WHERE p.id = ?",
             (prompt_id,),
         ).fetchone()
-        return _row_to_dict(row)
+        item = _row_to_dict(row)
+        _attach_tags(conn, [item])
+        return item
     finally:
         conn.close()
 
@@ -317,6 +441,14 @@ def delete_prompt(prompt_id: int) -> bool:
     conn = _connect()
     try:
         cursor = conn.execute("DELETE FROM prompts WHERE id = ?", (prompt_id,))
+        if cursor.rowcount > 0:
+            conn.execute(
+                "DELETE FROM prompt_tag_map WHERE prompt_id = ?", (prompt_id,)
+            )
+            conn.execute(
+                "DELETE FROM prompt_tags WHERE id NOT IN "
+                "(SELECT tag_id FROM prompt_tag_map)"
+            )
         conn.commit()
         return cursor.rowcount > 0
     finally:
@@ -473,6 +605,14 @@ def get_stats() -> dict:
             ).fetchall()
         ]
         referenced = _referenced_thumbnail_names(conn)
+        tags = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT t.name, COUNT(m.prompt_id) AS count FROM prompt_tags t "
+                "LEFT JOIN prompt_tag_map m ON m.tag_id = t.id "
+                "GROUP BY t.id, t.name ORDER BY count DESC, t.name"
+            ).fetchall()
+        ]
     finally:
         conn.close()
 
@@ -505,6 +645,8 @@ def get_stats() -> dict:
         "group_count": len(groups),
         "categories": categories,
         "groups": groups,
+        "tag_count": len(tags),
+        "tags": tags,
         "thumbnail_count": thumbnail_count,
         "thumbnail_bytes": thumbnail_bytes,
         "orphan_count": orphan_count,
