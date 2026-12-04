@@ -16,7 +16,10 @@ ComfyUI 提示词管理节点：把提示词管理面板直接嵌入节点内部
 - 一键清理空分组及其缩略图，并清理未被任何提示词或分组引用的缩略图
 - 加载列表时若缩略图文件已丢失，自动清空对应字段
 - 统计界面：提示词数量、分类/分组分布、缩略图与数据库体积占用，并提供清理按钮
-- 点击卡片即选中该提示词，节点输出其文本
+- 点击卡片即选中该提示词，节点同时输出其正向与负向文本
+- 每个条目可同时保存正向提示词与负向提示词，二者互不排斥
+- 卡片上会附带显示负向提示词预览
+- 节点双输出：`prompt`（正向）与 `negative_prompt`（负向）
 - 「预览」按钮：弹出面板查看、修改并保存完整提示词内容
 - 「定位」按钮：展开所在分组并滚动到当前选中的提示词
 
@@ -24,8 +27,10 @@ ComfyUI 提示词管理节点：把提示词管理面板直接嵌入节点内部
 
 - 节点名：`PromptBox`
 - 分类：`PromptBox`
-- 输入：`prompt_text`（由面板写入）、`selected_id`（当前选中提示词 ID，0 表示未选择）
-- 输出：`prompt`（STRING），内容为当前选中的提示词文本
+- 输入：`prompt_text`（正向内容，由面板写入）、`negative_text`（负向内容，由面板写入）、`selected_id`（当前选中的提示词 ID，0 表示未选择）
+- 输出：`prompt`（STRING，正向提示词文本）、`negative_prompt`（STRING，负向提示词文本）
+
+点击任意条目会同时更新 `prompt` 与 `negative_prompt` 两个输出；条目中未填写的方向输出空字符串。
 
 ## 数据存储位置
 
@@ -47,7 +52,8 @@ D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI\user\PromptBox\
 |---|---|
 | `id` | 自增主键 |
 | `title` | 标题 |
-| `content` | 提示词内容 |
+| `content` | 正向提示词内容 |
+| `negative_content` | 负向提示词内容 |
 | `category` | 分类，默认「未分类」 |
 | `thumbnail` | 缩略图地址 |
 | `group_id` | 所属分组 ID，NULL 表示未分组 |
@@ -73,8 +79,8 @@ D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI\user\PromptBox\
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/prompt_box/prompts` | 列表，支持 `category`、`keyword`、`tags`（逗号分隔，多标签按 AND 匹配）、`sort`（如 `updated_desc`）参数，返回含 `group_id`、`group_name`、`tags` |
-| POST | `/prompt_box/prompts` | 新增提示词，payload 支持 `group_name`（不存在时自动创建分组）、`tags` 数组 |
-| PUT | `/prompt_box/prompts/{id}` | 更新提示词，payload 支持 `group_name`、`tags` |
+| POST | `/prompt_box/prompts` | 新增提示词，payload 支持 `group_name`（不存在时自动创建分组）、`tags` 数组、`negative_content`（负向提示词） |
+| PUT | `/prompt_box/prompts/{id}` | 更新提示词，payload 支持 `group_name`、`tags`、`negative_content` |
 | DELETE | `/prompt_box/prompts/{id}` | 删除提示词 |
 | GET | `/prompt_box/tags` | 标签列表及使用计数 |
 | GET | `/prompt_box/categories` | 分类及数量统计 |

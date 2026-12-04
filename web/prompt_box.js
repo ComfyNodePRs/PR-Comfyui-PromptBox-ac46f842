@@ -64,8 +64,10 @@ function setupNode(node) {
 
   const textWidget = node.widgets?.find((w) => w.name === "prompt_text");
   const idWidget = node.widgets?.find((w) => w.name === "selected_id");
+  const negativeTextWidget = node.widgets?.find((w) => w.name === "negative_text");
   hideWidget(textWidget);
   hideWidget(idWidget);
+  hideWidget(negativeTextWidget);
 
   const SORT_OPTIONS = [
     { value: "updated_asc", label: "更新时间升序" },
@@ -166,8 +168,12 @@ function setupNode(node) {
         </div>
       </label>
       <label class="pb-field">
-        <span>提示词内容</span>
-        <textarea class="pb-input-content" rows="4" placeholder="输入提示词内容…"></textarea>
+        <span>正向提示词</span>
+        <textarea class="pb-input-content pb-input-positive" rows="4" placeholder="填写正向提示词…"></textarea>
+      </label>
+      <label class="pb-field">
+        <span>负向提示词</span>
+        <textarea class="pb-input-content pb-input-negative" rows="2" placeholder="填写负向提示词…"></textarea>
       </label>
       <label class="pb-field">
         <span>缩略图</span>
@@ -240,14 +246,26 @@ function setupNode(node) {
         <span class="pb-editor-title pb-preview-title">预览提示词</span>
         <div class="pb-editor-head-actions">
           <span class="pb-preview-message"></span>
-          <button class="pb-btn pb-preview-copy" type="button">复制</button>
           <button class="pb-btn pb-primary pb-preview-save" type="button">保存</button>
           <button class="pb-btn pb-preview-close" type="button">关闭</button>
         </div>
       </div>
       <div class="pb-editor-body">
         <div class="pb-preview-tags"></div>
-        <textarea class="pb-preview-content" placeholder="提示词内容"></textarea>
+        <div class="pb-field">
+          <div class="pb-preview-field-head">
+            <span>正向提示词</span>
+            <button class="pb-btn pb-preview-copy-positive" type="button">复制</button>
+          </div>
+          <textarea class="pb-preview-content pb-preview-positive" placeholder="正向提示词内容"></textarea>
+        </div>
+        <div class="pb-field">
+          <div class="pb-preview-field-head">
+            <span>负向提示词</span>
+            <button class="pb-btn pb-preview-copy-negative" type="button">复制</button>
+          </div>
+          <textarea class="pb-preview-content pb-preview-negative" rows="2" placeholder="负向提示词内容"></textarea>
+        </div>
       </div>
     </div>
   `;
@@ -270,11 +288,12 @@ function setupNode(node) {
     editor: root.querySelector(".pb-editor"),
     editorTitle: root.querySelector(".pb-editor-title"),
     inputTitle: root.querySelector(".pb-input-title"),
+    inputPositive: root.querySelector(".pb-input-positive"),
+    inputNegative: root.querySelector(".pb-input-negative"),
     inputCategory: root.querySelector(".pb-input-category"),
     inputGroup: root.querySelector(".pb-input-group"),
     tagChips: root.querySelector(".pb-tag-chips"),
     inputTags: root.querySelector(".pb-input-tags"),
-    inputContent: root.querySelector(".pb-input-content"),
     inputThumbUrl: root.querySelector(".pb-input-thumb-url"),
     inputThumbFile: root.querySelector(".pb-input-thumb-file"),
     thumbPreview: root.querySelector(".pb-thumb-preview"),
@@ -304,8 +323,10 @@ function setupNode(node) {
     previewTags: root.querySelector(".pb-preview-tags"),
     preview: root.querySelector(".pb-preview"),
     previewTitle: root.querySelector(".pb-preview-title"),
-    previewContent: root.querySelector(".pb-preview-content"),
-    previewCopy: root.querySelector(".pb-preview-copy"),
+    previewPositive: root.querySelector(".pb-preview-positive"),
+    previewNegative: root.querySelector(".pb-preview-negative"),
+    previewCopyPositive: root.querySelector(".pb-preview-copy-positive"),
+    previewCopyNegative: root.querySelector(".pb-preview-copy-negative"),
     previewSave: root.querySelector(".pb-preview-save"),
     previewMessage: root.querySelector(".pb-preview-message"),
     previewClose: root.querySelector(".pb-preview-close"),
@@ -329,9 +350,10 @@ function setupNode(node) {
     });
   }
 
-  function applySelection(id, content) {
+  function applySelection(id, content, negativeContent) {
     state.selectedId = id;
     if (textWidget) textWidget.value = content || "";
+    if (negativeTextWidget) negativeTextWidget.value = negativeContent || "";
     if (idWidget) idWidget.value = id;
     updateSelectionUI();
     app.graph?.setDirtyCanvas(true, true);
@@ -639,15 +661,28 @@ function setupNode(node) {
     const info = document.createElement("div");
     info.className = "pb-info";
 
+    const titleRow = document.createElement("div");
+    titleRow.className = "pb-card-title-row";
+
     const title = document.createElement("div");
     title.className = "pb-card-title";
     title.textContent = prompt.title || "(无标题)";
+    titleRow.appendChild(title);
 
     const content = document.createElement("div");
     content.className = "pb-card-content";
     content.textContent = prompt.content || "";
 
-    info.append(title, content);
+    info.append(titleRow, content);
+
+    const negativeContent = String(prompt.negative_content || "").trim();
+    if (negativeContent) {
+      card.classList.add("pb-has-negative");
+      const negative = document.createElement("div");
+      negative.className = "pb-card-negative";
+      negative.textContent = `负向：${negativeContent}`;
+      info.appendChild(negative);
+    }
 
     const tags = prompt.tags || [];
     if (tags.length) {
@@ -666,7 +701,9 @@ function setupNode(node) {
       info.appendChild(tagRow);
     }
 
-    card.addEventListener("click", () => applySelection(prompt.id, prompt.content));
+    card.addEventListener("click", () =>
+      applySelection(prompt.id, prompt.content, prompt.negative_content)
+    );
 
     const actions = document.createElement("div");
     actions.className = "pb-card-actions";
@@ -925,13 +962,14 @@ function setupNode(node) {
     state.editingTags = [...(prompt?.tags || [])];
     els.inputTags.value = "";
     renderEditingTags();
-    els.inputContent.value = prompt?.content || "";
+    els.inputPositive.value = prompt?.content || "";
+    els.inputNegative.value = prompt?.negative_content || "";
     els.inputThumbUrl.value = state.thumbUrl;
     els.inputThumbFile.value = "";
     renderThumbPreview();
     setStatus("");
     els.editor.hidden = false;
-    els.inputContent.focus();
+    els.inputPositive.focus();
   }
 
   function closeEditor() {
@@ -974,8 +1012,9 @@ function setupNode(node) {
   }
 
   async function saveEditor() {
-    const content = els.inputContent.value.trim();
-    if (!content) {
+    const positive = els.inputPositive.value.trim();
+    const negative = els.inputNegative.value.trim();
+    if (!positive && !negative) {
       setStatus("提示词内容不能为空");
       return;
     }
@@ -984,7 +1023,8 @@ function setupNode(node) {
       title: els.inputTitle.value.trim(),
       category: els.inputCategory.value.trim(),
       group_name: els.inputGroup.value.trim(),
-      content,
+      content: positive,
+      negative_content: negative,
       thumbnail: state.thumbUrl,
       tags: [...state.editingTags],
     };
@@ -1002,7 +1042,7 @@ function setupNode(node) {
       });
       const saved = result.prompt;
       if (saved && state.selectedId === saved.id) {
-        applySelection(saved.id, saved.content);
+        applySelection(saved.id, saved.content, saved.negative_content);
       }
       closeEditor();
       await loadAll();
@@ -1040,9 +1080,7 @@ function setupNode(node) {
 
     try {
       await requestJson(`${API_BASE}/prompts/${prompt.id}`, { method: "DELETE" });
-      if (state.selectedId === prompt.id) {
-        applySelection(0, "");
-      }
+      if (state.selectedId === prompt.id) applySelection(0, "", "");
       await loadAll();
     } catch (error) {
       setStatus(error.message);
@@ -1156,7 +1194,8 @@ function setupNode(node) {
     for (const tag of prompt.tags || []) {
       els.previewTags.appendChild(buildTagChip(tag));
     }
-    els.previewContent.value = prompt.content || "";
+    els.previewPositive.value = prompt.content || "";
+    els.previewNegative.value = prompt.negative_content || "";
     showPreviewMessage("");
     els.preview.hidden = false;
   }
@@ -1167,10 +1206,10 @@ function setupNode(node) {
     showPreviewMessage("");
   }
 
-  async function copyPreview() {
-    const text = els.previewContent.value;
-    if (!text) {
-      showPreviewMessage("没有可复制的内容", true);
+  async function copyPreviewText(element, label) {
+    const text = element.value;
+    if (!text.trim()) {
+      showPreviewMessage(`${label}没有内容`, true);
       return;
     }
 
@@ -1178,10 +1217,10 @@ function setupNode(node) {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
       } else {
-        els.previewContent.select();
+        element.select();
         document.execCommand("copy");
       }
-      showPreviewMessage("已复制");
+      showPreviewMessage(`已复制${label}`);
     } catch (error) {
       showPreviewMessage("复制失败", true);
     }
@@ -1191,8 +1230,9 @@ function setupNode(node) {
     const prompt = state.previewPrompt;
     if (!prompt) return;
 
-    const content = els.previewContent.value.trim();
-    if (!content) {
+    const positive = els.previewPositive.value.trim();
+    const negative = els.previewNegative.value.trim();
+    if (!positive && !negative) {
       showPreviewMessage("提示词内容不能为空", true);
       return;
     }
@@ -1206,7 +1246,8 @@ function setupNode(node) {
           title: prompt.title,
           category: prompt.category,
           group_name: prompt.group_name || "",
-          content,
+          content: positive,
+          negative_content: negative,
           thumbnail: prompt.thumbnail,
           tags: prompt.tags || [],
         }),
@@ -1215,7 +1256,7 @@ function setupNode(node) {
       state.previewPrompt = saved;
       els.previewTitle.textContent = saved.title || "(无标题)";
       if (Number(state.selectedId) === saved.id) {
-        applySelection(saved.id, saved.content);
+        applySelection(saved.id, saved.content, saved.negative_content);
       }
       showPreviewMessage("已保存");
       await loadAll();
@@ -1372,7 +1413,12 @@ function setupNode(node) {
   els.statsOpen.addEventListener("click", () => openStats());
   els.statsClose.addEventListener("click", closeStats);
   els.previewClose.addEventListener("click", closePreview);
-  els.previewCopy.addEventListener("click", () => copyPreview());
+  els.previewCopyPositive.addEventListener("click", () =>
+    copyPreviewText(els.previewPositive, "正向提示词")
+  );
+  els.previewCopyNegative.addEventListener("click", () =>
+    copyPreviewText(els.previewNegative, "负向提示词")
+  );
   els.previewSave.addEventListener("click", () => savePreview());
 
   els.statsClean.addEventListener("click", async () => {

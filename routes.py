@@ -56,14 +56,15 @@ def _error(message: str, status: int = 400) -> web.Response:
 
 def _parse_prompt_payload(
     data: dict,
-) -> tuple[str, str, str, str, str, list[str]] | None:
+) -> tuple[str, str, str, str, str, str, list[str]] | None:
     content = str(data.get("content") or "").strip()
-    if not content:
+    negative_content = str(data.get("negative_content") or "").strip()
+    if not content and not negative_content:
         return None
 
     title = str(data.get("title") or "").strip()
     if not title:
-        title = content[:24]
+        title = (content or negative_content)[:24]
 
     category = str(data.get("category") or "").strip() or storage.DEFAULT_CATEGORY
     thumbnail = str(data.get("thumbnail") or "").strip()[:2048]
@@ -75,7 +76,7 @@ def _parse_prompt_payload(
     tags = [str(tag or "").strip()[:32] for tag in raw_tags]
     tags = [tag for tag in tags if tag]
 
-    return title, content, category, thumbnail, group_name, tags
+    return title, content, negative_content, category, thumbnail, group_name, tags
 
 
 @routes.get("/prompt_box/prompts")

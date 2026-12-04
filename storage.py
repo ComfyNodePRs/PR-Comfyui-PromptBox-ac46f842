@@ -75,6 +75,7 @@ def init_db() -> None:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     title TEXT NOT NULL DEFAULT '',
                     content TEXT NOT NULL DEFAULT '',
+                    negative_content TEXT NOT NULL DEFAULT '',
                     category TEXT NOT NULL DEFAULT '未分类',
                     thumbnail TEXT NOT NULL DEFAULT '',
                     group_id INTEGER,
@@ -106,6 +107,19 @@ def init_db() -> None:
             }
             if "group_id" not in columns:
                 conn.execute("ALTER TABLE prompts ADD COLUMN group_id INTEGER")
+
+            # 老数据库缺少 negative_content 列时补上
+            if "negative_content" not in columns:
+                conn.execute(
+                    "ALTER TABLE prompts ADD COLUMN negative_content TEXT NOT NULL "
+                    "DEFAULT ''"
+                )
+                # 之前用 prompt_type 标记为负向的条目，迁移到 negative_content
+                if "prompt_type" in columns:
+                    conn.execute(
+                        "UPDATE prompts SET negative_content = content, content = '' "
+                        "WHERE prompt_type = 'negative'"
+                    )
 
             # 老数据库的分组表缺少 thumbnail 列时补上
             group_columns = {
@@ -365,6 +379,7 @@ def get_prompt(prompt_id: int) -> dict | None:
 def create_prompt(
     title: str,
     content: str,
+    negative_content: str,
     category: str,
     thumbnail: str,
     group_name: str = "",
@@ -380,10 +395,20 @@ def create_prompt(
         cursor = conn.execute(
             """
             INSERT INTO prompts
-                (title, content, category, thumbnail, group_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (title, content, negative_content, category, thumbnail,
+                 group_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (title, content, category, thumbnail or "", group_id, now, now),
+            (
+                title,
+                content,
+                negative_content,
+                category,
+                thumbnail or "",
+                group_id,
+                now,
+                now,
+            ),
         )
         _sync_prompt_tags(conn, cursor.lastrowid, tags)
         conn.commit()
@@ -404,6 +429,7 @@ def update_prompt(
     prompt_id: int,
     title: str,
     content: str,
+    negative_content: str,
     category: str,
     thumbnail: str,
     group_name: str = "",
@@ -424,11 +450,20 @@ def update_prompt(
         conn.execute(
             """
             UPDATE prompts
-            SET title = ?, content = ?, category = ?, thumbnail = ?,
-                group_id = ?, updated_at = ?
+            SET title = ?, content = ?, negative_content = ?, category = ?,
+                thumbnail = ?, group_id = ?, updated_at = ?
             WHERE id = ?
             """,
-            (title, content, category, thumbnail or "", group_id, _now(), prompt_id),
+            (
+                title,
+                content,
+                negative_content,
+                category,
+                thumbnail or "",
+                group_id,
+                _now(),
+                prompt_id,
+            ),
         )
         _sync_prompt_tags(conn, prompt_id, tags)
         conn.commit()
