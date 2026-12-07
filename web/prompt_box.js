@@ -1566,7 +1566,7 @@ function setupNode(node) {
     return originalOnRemoved?.apply(this, arguments);
   };
 
-  const MIN_WIDTH = 560;
+  const MIN_WIDTH = 640;
 
   if (!node.size || node.size[0] < MIN_WIDTH) {
     node.setSize([MIN_WIDTH, 560]);
