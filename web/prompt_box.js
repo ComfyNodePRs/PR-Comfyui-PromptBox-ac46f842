@@ -1616,6 +1616,39 @@ function setupNode(node) {
     getHeight: () => Math.max(380, (node.size?.[1] ?? 560) - 96),
   });
 
+  // 鼠标位于节点范围内时拦截滚轮，避免触发 ComfyUI 画布缩放，同时保留内部列表滚动
+  function isPointerInsideNode(event) {
+    const vueNode = root.closest("[data-node-id]");
+    if (vueNode) {
+      const rect = vueNode.getBoundingClientRect();
+      return (
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      );
+    }
+    const rect = root.getBoundingClientRect();
+    const pad = 8;
+    return (
+      event.clientX >= rect.left - pad &&
+      event.clientX <= rect.right + pad &&
+      event.clientY >= rect.top - 40 &&
+      event.clientY <= rect.bottom + pad
+    );
+  }
+
+  function handleWheelCapture(event) {
+    if (isPointerInsideNode(event)) {
+      event.stopPropagation();
+    }
+  }
+
+  window.addEventListener("wheel", handleWheelCapture, {
+    capture: true,
+    passive: true,
+  });
+
   // 切换 Nodes 2.0 开关不会重建节点，用轻量轮询确保样式能及时切换
   const layoutTimer = window.setInterval(() => {
     syncPanelLayout();
@@ -1624,6 +1657,7 @@ function setupNode(node) {
 
   const originalOnRemoved = node.onRemoved;
   node.onRemoved = function () {
+    window.removeEventListener("wheel", handleWheelCapture, true);
     window.clearInterval(layoutTimer);
     return originalOnRemoved?.apply(this, arguments);
   };
