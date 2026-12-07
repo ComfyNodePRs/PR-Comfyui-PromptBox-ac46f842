@@ -180,7 +180,7 @@ function setupNode(node) {
       </label>
       <label class="pb-field">
         <span>缩略图</span>
-        <div class="pb-thumb-edit">
+        <div class="pb-thumb-edit" tabindex="0" title="点击缩略图区域后可按 Ctrl+V 粘贴剪贴板图片">
           <div class="pb-thumb-preview"></div>
           <input class="pb-input-thumb-url" type="text" placeholder="图片 URL，或选择下方文件上传" />
         </div>
@@ -192,6 +192,7 @@ function setupNode(node) {
       <div class="pb-editor-head">
         <span class="pb-editor-title">编辑分组</span>
         <div class="pb-editor-head-actions">
+          <span class="pb-editor-message"></span>
           <button class="pb-btn pb-primary pb-group-save" type="button">保存</button>
           <button class="pb-btn pb-group-cancel" type="button">取消</button>
         </div>
@@ -203,7 +204,7 @@ function setupNode(node) {
       </label>
       <label class="pb-field">
         <span>缩略图</span>
-        <div class="pb-thumb-edit">
+        <div class="pb-thumb-edit pb-group-thumb-edit" tabindex="0" title="点击缩略图区域后可按 Ctrl+V 粘贴剪贴板图片">
           <div class="pb-group-thumb-preview pb-thumb-preview"></div>
           <input class="pb-group-thumb-url pb-input-thumb-url" type="text" placeholder="图片 URL，或选择下方文件上传" />
         </div>
@@ -300,13 +301,16 @@ function setupNode(node) {
     inputTags: root.querySelector(".pb-input-tags"),
     inputThumbUrl: root.querySelector(".pb-input-thumb-url"),
     inputThumbFile: root.querySelector(".pb-input-thumb-file"),
+    thumbEdit: root.querySelector(".pb-thumb-edit"),
     thumbPreview: root.querySelector(".pb-thumb-preview"),
     save: root.querySelector(".pb-save"),
     cancel: root.querySelector(".pb-cancel"),
     groupEditor: root.querySelector(".pb-group-editor"),
+    groupMessage: root.querySelector(".pb-group-editor .pb-editor-message"),
     groupNameInput: root.querySelector(".pb-group-name-input"),
     groupThumbUrl: root.querySelector(".pb-group-thumb-url"),
     groupThumbFile: root.querySelector(".pb-group-thumb-file"),
+    groupThumbEdit: root.querySelector(".pb-group-thumb-edit"),
     groupThumbPreview: root.querySelector(".pb-group-thumb-preview"),
     groupSave: root.querySelector(".pb-group-save"),
     groupCancel: root.querySelector(".pb-group-cancel"),
@@ -339,11 +343,12 @@ function setupNode(node) {
   function setStatus(message, ok = false) {
     els.status.textContent = message || "";
     els.status.classList.toggle("pb-status-ok", Boolean(ok) && Boolean(message));
-    // 编辑面板是覆盖层，错误提示同时显示在面板头部
-    if (els.editorMessage) {
-      els.editorMessage.textContent = message || "";
-      els.editorMessage.title = message || "";
-      els.editorMessage.classList.toggle(
+    // 编辑面板是覆盖层，错误提示同时显示在对应面板头部
+    for (const element of [els.editorMessage, els.groupMessage]) {
+      if (!element) continue;
+      element.textContent = message || "";
+      element.title = message || "";
+      element.classList.toggle(
         "pb-status-ok",
         Boolean(ok) && Boolean(message)
       );
@@ -1135,6 +1140,30 @@ function setupNode(node) {
     }
   }
 
+  const CLIPBOARD_IMAGE_EXTS = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+  };
+
+  function clipboardImageFile(file, type) {
+    const ext = CLIPBOARD_IMAGE_EXTS[type] || "png";
+    const name = /\.[a-z0-9]+$/i.test(file.name || "")
+      ? file.name
+      : `clipboard.${ext}`;
+    return new File([file], name, { type: file.type || type });
+  }
+
+  function imageFileFromPaste(event) {
+    for (const item of event.clipboardData?.items || []) {
+      if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
+      const file = item.getAsFile();
+      if (file) return clipboardImageFile(file, item.type);
+    }
+    return null;
+  }
+
   async function removePrompt(prompt) {
     const name = (prompt.title || prompt.content || "").slice(0, 16);
     if (!window.confirm(`确定删除提示词「${name}」？`)) return;
@@ -1526,6 +1555,14 @@ function setupNode(node) {
     uploadThumbnail(els.inputThumbFile.files?.[0]);
   });
 
+  els.thumbEdit.addEventListener("paste", (event) => {
+    const file = imageFileFromPaste(event);
+    if (!file) return;
+    event.preventDefault();
+    event.stopPropagation();
+    uploadThumbnail(file);
+  });
+
   els.groupCancel.addEventListener("click", closeGroupEditor);
   els.groupSave.addEventListener("click", saveGroupEditor);
 
@@ -1536,6 +1573,14 @@ function setupNode(node) {
 
   els.groupThumbFile.addEventListener("change", () => {
     uploadGroupThumbnail(els.groupThumbFile.files?.[0]);
+  });
+
+  els.groupThumbEdit.addEventListener("paste", (event) => {
+    const file = imageFileFromPaste(event);
+    if (!file) return;
+    event.preventDefault();
+    event.stopPropagation();
+    uploadGroupThumbnail(file);
   });
 
   for (const eventName of [
