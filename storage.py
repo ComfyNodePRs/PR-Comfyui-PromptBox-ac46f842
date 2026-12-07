@@ -11,6 +11,7 @@ import threading
 from datetime import datetime
 
 DEFAULT_CATEGORY = "未分类"
+FAVORITE_TAG = "__favorite__"
 THUMBNAIL_PREFIX = "/prompt_box/thumbnail/"
 SORT_ORDERS = {
     "updated_desc": "p.updated_at DESC, p.id DESC",
@@ -166,6 +167,21 @@ def init_db() -> None:
                     "ALTER TABLE prompt_tag_map ADD COLUMN position INTEGER "
                     "NOT NULL DEFAULT 0"
                 )
+
+            # 兼容曾用 favorite 列存储收藏的版本：迁移为保留标签
+            if "favorite" in columns:
+                conn.execute(
+                    "INSERT OR IGNORE INTO prompt_tags (name) VALUES (?)",
+                    (FAVORITE_TAG,),
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO prompt_tag_map "
+                    "(prompt_id, tag_id, position) "
+                    "SELECT p.id, t.id, 0 FROM prompts p "
+                    "JOIN prompt_tags t ON t.name = ? WHERE p.favorite = 1",
+                    (FAVORITE_TAG,),
+                )
+                conn.execute("UPDATE prompts SET favorite = 0 WHERE favorite = 1")
             conn.commit()
         finally:
             conn.close()
@@ -238,7 +254,9 @@ def _ensure_group(conn: sqlite3.Connection, category: str, name: str) -> int | N
     return cursor.lastrowid
 
 
-def _normalize_tags(tags: list[str] | None) -> list[str]:
+def _normalize_tags(
+    tags: list[str] | None, allow_reserved: bool = False
+) -> list[str]:
     """去空格、去重（忽略大小写）、限制长度与数量。"""
     result: list[str] = []
     seen: set[str] = set()
@@ -247,6 +265,8 @@ def _normalize_tags(tags: list[str] | None) -> list[str]:
         if not name:
             continue
         key = name.lower()
+        if key == FAVORITE_TAG.lower() and not allow_reserved:
+            continue
         if key in seen:
             continue
         seen.add(key)
@@ -256,10 +276,33 @@ def _normalize_tags(tags: list[str] | None) -> list[str]:
     return result
 
 
+def _has_favorite_tag(conn: sqlite3.Connection, prompt_id: int) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM prompt_tag_map m JOIN prompt_tags t ON t.id = m.tag_id "
+        "WHERE m.prompt_id = ? AND t.name = ?",
+        (prompt_id, FAVORITE_TAG),
+    ).fetchone()
+    return bool(row)
+
+
+def _add_favorite_tag(conn: sqlite3.Connection, prompt_id: int) -> None:
+    conn.execute("INSERT OR IGNORE INTO prompt_tags (name) VALUES (?)", (FAVORITE_TAG,))
+    row = conn.execute(
+        "SELECT id FROM prompt_tags WHERE name = ?", (FAVORITE_TAG,)
+    ).fetchone()
+    if row:
+        conn.execute(
+            "INSERT OR IGNORE INTO prompt_tag_map "
+            "(prompt_id, tag_id, position) VALUES (?, ?, 0)",
+            (prompt_id, row["id"]),
+        )
+
+
 def _sync_prompt_tags(
     conn: sqlite3.Connection, prompt_id: int, tags: list[str] | None
 ) -> None:
     """用给定标签替换提示词的标签关联，并清理无引用的标签。"""
+    favorite = _has_favorite_tag(conn, prompt_id)
     conn.execute("DELETE FROM prompt_tag_map WHERE prompt_id = ?", (prompt_id,))
     for position, name in enumerate(_normalize_tags(tags)):
         conn.execute("INSERT OR IGNORE INTO prompt_tags (name) VALUES (?)", (name,))
@@ -272,6 +315,8 @@ def _sync_prompt_tags(
                 "(prompt_id, tag_id, position) VALUES (?, ?, ?)",
                 (prompt_id, row["id"], position),
             )
+    if favorite:
+        _add_favorite_tag(conn, prompt_id)
     conn.execute(
         "DELETE FROM prompt_tags WHERE id NOT IN "
         "(SELECT tag_id FROM prompt_tag_map)"
@@ -294,11 +339,16 @@ def _attach_tags(conn: sqlite3.Connection, items: list[dict]) -> None:
     ).fetchall()
 
     mapping: dict[int, list[str]] = {}
+    favorite_ids: set[int] = set()
     for row in rows:
+        if row["name"] == FAVORITE_TAG:
+            favorite_ids.add(row["prompt_id"])
+            continue
         mapping.setdefault(row["prompt_id"], []).append(row["name"])
 
     for item in items:
         item["tags"] = mapping.get(item["id"], [])
+        item["favorite"] = item["id"] in favorite_ids
 
 
 def list_tags() -> list[dict]:
@@ -310,9 +360,21 @@ def list_tags() -> list[dict]:
         rows = conn.execute(
             "SELECT t.id, t.name, COUNT(m.prompt_id) AS count "
             "FROM prompt_tags t LEFT JOIN prompt_tag_map m ON m.tag_id = t.id "
-            "GROUP BY t.id, t.name ORDER BY count DESC, t.name"
+            "WHERE t.name != ? "
+            "GROUP BY t.id, t.name ORDER BY count DESC, t.name",
+            (FAVORITE_TAG,),
         ).fetchall()
-        return [dict(row) for row in rows]
+        favorite_count = conn.execute(
+            "SELECT COUNT(*) FROM prompt_tag_map m "
+            "JOIN prompt_tags t ON t.id = m.tag_id WHERE t.name = ?",
+            (FAVORITE_TAG,),
+        ).fetchone()[0]
+        result = [dict(row) for row in rows]
+        result.insert(
+            0,
+            {"name": FAVORITE_TAG, "count": favorite_count, "favorite": True},
+        )
+        return result
     finally:
         conn.close()
 
@@ -341,7 +403,7 @@ def list_prompts(
         like = f"%{keyword}%"
         params.extend([like, like])
 
-    names = _normalize_tags(tags)
+    names = _normalize_tags(tags, allow_reserved=True)
     if names:
         placeholders = ",".join("?" for _ in names)
         sql += (
@@ -490,6 +552,37 @@ def update_prompt(
         return item
     finally:
         conn.close()
+
+
+def set_prompt_favorite(prompt_id: int, favorite: bool) -> dict | None:
+    init_db()
+
+    conn = _connect()
+    try:
+        exists = conn.execute(
+            "SELECT id FROM prompts WHERE id = ?", (prompt_id,)
+        ).fetchone()
+        if not exists:
+            return None
+
+        if favorite:
+            _add_favorite_tag(conn, prompt_id)
+        else:
+            conn.execute(
+                "DELETE FROM prompt_tag_map WHERE prompt_id = ? AND tag_id IN "
+                "(SELECT id FROM prompt_tags WHERE name = ?)",
+                (prompt_id, FAVORITE_TAG),
+            )
+            conn.execute(
+                "DELETE FROM prompt_tags WHERE name = ? AND id NOT IN "
+                "(SELECT tag_id FROM prompt_tag_map)",
+                (FAVORITE_TAG,),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return get_prompt(prompt_id)
 
 
 def delete_prompt(prompt_id: int) -> bool:
@@ -667,7 +760,9 @@ def get_stats() -> dict:
             for row in conn.execute(
                 "SELECT t.name, COUNT(m.prompt_id) AS count FROM prompt_tags t "
                 "LEFT JOIN prompt_tag_map m ON m.tag_id = t.id "
-                "GROUP BY t.id, t.name ORDER BY count DESC, t.name"
+                "WHERE t.name != ? "
+                "GROUP BY t.id, t.name ORDER BY count DESC, t.name",
+                (FAVORITE_TAG,),
             ).fetchall()
         ]
     finally:

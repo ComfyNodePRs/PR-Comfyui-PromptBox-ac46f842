@@ -135,6 +135,12 @@
   background: rgba(79, 140, 255, 0.12);
 }
 
+.pb-filter-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--pb-border);
+}
+
 .pb-root input[type="text"],
 .pb-root input[type="search"],
 .pb-root select,
@@ -199,6 +205,24 @@
 .pb-icon-btn svg {
   width: 16px;
   height: 16px;
+}
+
+.pb-fav-btn {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--pb-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pb-fav-btn:hover,
+.pb-fav-btn.pb-fav-active {
+  color: #f5c542;
 }
 
 .pb-btn.pb-danger:hover {

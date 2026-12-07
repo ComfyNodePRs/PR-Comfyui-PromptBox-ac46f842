@@ -8,7 +8,7 @@ ComfyUI 提示词管理节点：把提示词管理面板直接嵌入节点内部
 - 新增 / 编辑 / 删除提示词
 - 分类管理与分类筛选
 - 分组管理：分类下的二级分组，列表按分组折叠展示
-- 自定义标签：一条提示词可挂多个标签，支持标签筛选（多选时按「同时包含」匹配）；编辑面板中可左右拖动调整标签顺序，顺序会保存
+- 自定义标签：一条提示词可挂多个标签，支持标签筛选（单选互斥）；编辑面板中可左右拖动调整标签顺序，顺序会保存
 - 分组缩略图：分组头显示缩略图，可在分组编辑面板设置
 - 按标题或内容搜索
 - 排序设置：更新时间升/降序、标题升/降序，选择会记住
@@ -17,6 +17,7 @@ ComfyUI 提示词管理节点：把提示词管理面板直接嵌入节点内部
 - 加载列表时若缩略图文件已丢失，自动清空对应字段
 - 统计界面：提示词数量、分类/分组分布、缩略图与数据库体积占用，并提供清理按钮
 - 点击卡片即选中该提示词，节点同时输出其正向与负向文本
+- 收藏：卡片标题右侧星标可切换收藏；标签筛选下拉菜单第一项为「清除标签筛选」，第二项为「收藏☆」，与其他标签选项一样单选互斥（复用标签表实现，不新增数据库字段）
 - 每个条目可同时保存正向提示词与负向提示词，二者互不排斥
 - 卡片上会附带显示负向提示词预览
 - 节点双输出：`prompt`（正向）与 `negative_prompt`（负向）
@@ -72,15 +73,16 @@ D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI\user\PromptBox\
 
 删除分组不会删除提示词，组内提示词会变为未分组。备份时只需复制整个 `user\PromptBox\` 文件夹。
 
-标签使用 `prompt_tags`（标签名，全局唯一）与 `prompt_tag_map`（提示词-标签关联）两张表；无人使用的标签会在保存、删除提示词时自动回收。
+标签使用 `prompt_tags`（标签名，全局唯一）与 `prompt_tag_map`（提示词-标签关联）两张表；无人使用的标签会在保存、删除提示词时自动回收。收藏功能复用这两张表，使用内部保留标签 `__favorite__` 标记：它会作为标签筛选菜单的第一项显示，但不会出现在卡片标签和统计中，也不能作为普通标签添加或编辑。
 
 ## HTTP 接口
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/prompt_box/prompts` | 列表，支持 `category`、`keyword`、`tags`（逗号分隔，多标签按 AND 匹配）、`sort`（如 `updated_desc`）参数，返回含 `group_id`、`group_name`、`tags` |
+| GET | `/prompt_box/prompts` | 列表，支持 `category`、`keyword`、`tags`（逗号分隔，多标签按 AND 匹配；传 `__favorite__` 可筛选收藏）、`sort`（如 `updated_desc`）参数，返回含 `group_id`、`group_name`、`tags`、`favorite` |
 | POST | `/prompt_box/prompts` | 新增提示词，`content`（正向提示词）必填；payload 支持 `group_name`（不存在时自动创建分组）、`tags` 数组、`negative_content`（负向提示词） |
 | PUT | `/prompt_box/prompts/{id}` | 更新提示词，`content` 必填；payload 支持 `group_name`、`tags`、`negative_content` |
+| PUT | `/prompt_box/prompts/{id}/favorite` | 切换收藏状态，payload 为 `{"favorite": true}` |
 | DELETE | `/prompt_box/prompts/{id}` | 删除提示词 |
 | GET | `/prompt_box/tags` | 标签列表及使用计数 |
 | GET | `/prompt_box/categories` | 分类及数量统计 |

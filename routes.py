@@ -136,6 +136,31 @@ async def update_prompt(request: web.Request) -> web.Response:
     return web.json_response({"prompt": item})
 
 
+@routes.put("/prompt_box/prompts/{prompt_id}/favorite")
+async def set_prompt_favorite(request: web.Request) -> web.Response:
+    try:
+        prompt_id = int(request.match_info["prompt_id"])
+    except (KeyError, ValueError):
+        return _error("无效的提示词 ID")
+
+    try:
+        data = await request.json()
+    except Exception:
+        return _error("请求体必须是 JSON")
+
+    value = data.get("favorite")
+    if isinstance(value, bool):
+        favorite = value
+    else:
+        favorite = str(value or "").lower() in ("1", "true", "yes")
+
+    item = storage.set_prompt_favorite(prompt_id, favorite)
+    if item is None:
+        return _error("提示词不存在", status=404)
+
+    return web.json_response({"prompt": item})
+
+
 @routes.delete("/prompt_box/prompts/{prompt_id}")
 async def delete_prompt(request: web.Request) -> web.Response:
     try:

@@ -512,9 +512,16 @@ function setupNode(node) {
     return chip;
   }
 
+  function favoriteTagName() {
+    return state.tags.find((tag) => tag.favorite)?.name || "";
+  }
+
   function renderTagFilter() {
-    els.tagLabel.textContent = state.selectedTags.length
-      ? `标签 (${state.selectedTags.length})`
+    const selectedName = state.selectedTags[0] || "";
+    els.tagLabel.textContent = selectedName
+      ? selectedName === favoriteTagName()
+        ? "收藏☆"
+        : selectedName
       : "全部标签";
 
     els.tagMenu.innerHTML = "";
@@ -525,6 +532,28 @@ function setupNode(node) {
       els.tagMenu.appendChild(empty);
       return;
     }
+
+    const favoriteTag = state.tags.find((tag) => tag.favorite);
+    const normalTags = state.tags.filter((tag) => !tag.favorite);
+
+    const appendItem = (tag) => {
+      const item = document.createElement("div");
+      item.className = "pb-filter-item";
+      const active = state.selectedTags.includes(tag.name);
+      if (active) {
+        item.classList.add("pb-filter-item-active");
+      }
+      const label = tag.favorite ? "收藏☆" : tag.name;
+      item.textContent = `${label} (${tag.count})`;
+      item.title = item.textContent;
+      item.addEventListener("click", (event) => {
+        event.stopPropagation();
+        state.selectedTags = active ? [] : [tag.name];
+        renderTagFilter();
+        loadAll();
+      });
+      els.tagMenu.appendChild(item);
+    };
 
     const clear = document.createElement("div");
     clear.className = "pb-filter-item";
@@ -537,26 +566,18 @@ function setupNode(node) {
     });
     els.tagMenu.appendChild(clear);
 
-    for (const tag of state.tags) {
-      const item = document.createElement("div");
-      item.className = "pb-filter-item";
-      if (state.selectedTags.includes(tag.name)) {
-        item.classList.add("pb-filter-item-active");
+    if (favoriteTag) {
+      appendItem(favoriteTag);
+    }
+
+    if (normalTags.length) {
+      const separator = document.createElement("div");
+      separator.className = "pb-filter-sep";
+      els.tagMenu.appendChild(separator);
+
+      for (const tag of normalTags) {
+        appendItem(tag);
       }
-      item.textContent = `${tag.name} (${tag.count})`;
-      item.title = item.textContent;
-      item.addEventListener("click", (event) => {
-        event.stopPropagation();
-        const index = state.selectedTags.indexOf(tag.name);
-        if (index >= 0) {
-          state.selectedTags.splice(index, 1);
-        } else {
-          state.selectedTags.push(tag.name);
-        }
-        renderTagFilter();
-        loadAll();
-      });
-      els.tagMenu.appendChild(item);
     }
   }
 
@@ -725,11 +746,13 @@ function setupNode(node) {
     }));
   });
   attachSuggestions(els.inputTags, () =>
-    state.tags.map((tag) => ({
-      value: tag.name,
-      label: `${tag.name} (${tag.count})`,
-      onPick: () => addEditingTag(tag.name),
-    }))
+    state.tags
+      .filter((tag) => !tag.favorite)
+      .map((tag) => ({
+        value: tag.name,
+        label: `${tag.name} (${tag.count})`,
+        onPick: () => addEditingTag(tag.name),
+      }))
   );
 
   els.inputTags.addEventListener("keydown", (event) => {
@@ -778,6 +801,45 @@ function setupNode(node) {
     title.className = "pb-card-title";
     title.textContent = prompt.title || "(无标题)";
     titleRow.appendChild(title);
+
+    const favorite = Boolean(prompt.favorite);
+    const favBtn = document.createElement("button");
+    favBtn.type = "button";
+    favBtn.className = `pb-fav-btn${favorite ? " pb-fav-active" : ""}`;
+    favBtn.title = favorite ? "取消收藏" : "收藏";
+    favBtn.textContent = favorite ? "★" : "☆";
+    favBtn.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      const next = !prompt.favorite;
+      try {
+        await requestJson(`${API_BASE}/prompts/${prompt.id}/favorite`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ favorite: next }),
+        });
+      } catch (error) {
+        setStatus(`收藏失败：${error.message}`);
+        return;
+      }
+      prompt.favorite = next;
+      const favName = favoriteTagName();
+      if (favName && state.selectedTags.includes(favName)) {
+        await loadAll();
+        return;
+      }
+      const favTag = state.tags.find((tag) => tag.favorite);
+      if (favTag) {
+        favTag.count = Math.max(
+          0,
+          (Number(favTag.count) || 0) + (next ? 1 : -1)
+        );
+        renderTagFilter();
+      }
+      favBtn.textContent = next ? "★" : "☆";
+      favBtn.classList.toggle("pb-fav-active", next);
+      favBtn.title = next ? "取消收藏" : "收藏";
+    });
+    titleRow.appendChild(favBtn);
 
     const content = document.createElement("div");
     content.className = "pb-card-content";
