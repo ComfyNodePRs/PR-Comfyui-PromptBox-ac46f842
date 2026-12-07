@@ -492,9 +492,10 @@ function setupNode(node) {
     img.addEventListener("mouseleave", hideHoverPreview);
   }
 
-  function buildTagChip(name, onRemove) {
+  function buildTagChip(name, onRemove, draggable = false) {
     const chip = document.createElement("span");
     chip.className = "pb-chip";
+    if (draggable) chip.draggable = true;
     const text = document.createElement("span");
     text.textContent = name;
     chip.appendChild(text);
@@ -584,13 +585,58 @@ function setupNode(node) {
 
   function renderEditingTags() {
     els.tagChips.innerHTML = "";
+    let draggingTag = null;
+
     for (const tag of state.editingTags) {
-      els.tagChips.appendChild(
-        buildTagChip(tag, (name) => {
+      const chip = buildTagChip(
+        tag,
+        (name) => {
           state.editingTags = state.editingTags.filter((item) => item !== name);
           renderEditingTags();
-        })
+        },
+        true
       );
+
+      chip.addEventListener("dragstart", (event) => {
+        draggingTag = tag;
+        chip.classList.add("pb-chip-dragging");
+        event.dataTransfer?.setData("text/plain", tag);
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+      });
+
+      chip.addEventListener("dragend", () => {
+        draggingTag = null;
+        chip.classList.remove("pb-chip-dragging");
+        els.tagChips
+          .querySelectorAll(".pb-chip-drop")
+          .forEach((item) => item.classList.remove("pb-chip-drop"));
+      });
+
+      chip.addEventListener("dragover", (event) => {
+        if (!draggingTag || draggingTag === tag) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+        chip.classList.add("pb-chip-drop");
+      });
+
+      chip.addEventListener("dragleave", () => {
+        chip.classList.remove("pb-chip-drop");
+      });
+
+      chip.addEventListener("drop", (event) => {
+        chip.classList.remove("pb-chip-drop");
+        if (!draggingTag || draggingTag === tag) return;
+        event.preventDefault();
+        const from = state.editingTags.indexOf(draggingTag);
+        const to = state.editingTags.indexOf(tag);
+        if (from < 0 || to < 0 || from === to) return;
+        const [moved] = state.editingTags.splice(from, 1);
+        state.editingTags.splice(to, 0, moved);
+        draggingTag = null;
+        renderEditingTags();
+      });
+
+      els.tagChips.appendChild(chip);
     }
   }
 

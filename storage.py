@@ -147,6 +147,7 @@ def init_db() -> None:
                 CREATE TABLE IF NOT EXISTS prompt_tag_map (
                     prompt_id INTEGER NOT NULL,
                     tag_id INTEGER NOT NULL,
+                    position INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (prompt_id, tag_id)
                 )
                 """
@@ -155,6 +156,16 @@ def init_db() -> None:
                 "CREATE INDEX IF NOT EXISTS idx_prompt_tag_map_tag "
                 "ON prompt_tag_map(tag_id)"
             )
+            # 老数据库的标签关联表缺少 position 列时补上（用于保存标签顺序）
+            tag_map_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(prompt_tag_map)").fetchall()
+            }
+            if "position" not in tag_map_columns:
+                conn.execute(
+                    "ALTER TABLE prompt_tag_map ADD COLUMN position INTEGER "
+                    "NOT NULL DEFAULT 0"
+                )
             conn.commit()
         finally:
             conn.close()
@@ -250,16 +261,16 @@ def _sync_prompt_tags(
 ) -> None:
     """用给定标签替换提示词的标签关联，并清理无引用的标签。"""
     conn.execute("DELETE FROM prompt_tag_map WHERE prompt_id = ?", (prompt_id,))
-    for name in _normalize_tags(tags):
+    for position, name in enumerate(_normalize_tags(tags)):
         conn.execute("INSERT OR IGNORE INTO prompt_tags (name) VALUES (?)", (name,))
         row = conn.execute(
             "SELECT id FROM prompt_tags WHERE name = ?", (name,)
         ).fetchone()
         if row:
             conn.execute(
-                "INSERT OR IGNORE INTO prompt_tag_map (prompt_id, tag_id) "
-                "VALUES (?, ?)",
-                (prompt_id, row["id"]),
+                "INSERT OR IGNORE INTO prompt_tag_map "
+                "(prompt_id, tag_id, position) VALUES (?, ?, ?)",
+                (prompt_id, row["id"], position),
             )
     conn.execute(
         "DELETE FROM prompt_tags WHERE id NOT IN "
@@ -277,7 +288,8 @@ def _attach_tags(conn: sqlite3.Connection, items: list[dict]) -> None:
     rows = conn.execute(
         "SELECT m.prompt_id, t.name FROM prompt_tag_map m "
         "JOIN prompt_tags t ON t.id = m.tag_id "
-        f"WHERE m.prompt_id IN ({placeholders}) ORDER BY t.name",
+        f"WHERE m.prompt_id IN ({placeholders}) "
+        "ORDER BY m.position, t.name",
         ids,
     ).fetchall()
 

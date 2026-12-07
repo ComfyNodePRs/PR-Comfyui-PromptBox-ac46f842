@@ -816,8 +816,8 @@
   border-radius: 10px;
   background: rgba(79, 140, 255, 0.14);
   color: #9fc1ff;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 12px;
+  line-height: 17px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -830,7 +830,7 @@
 
 .pb-chip-close {
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
   color: var(--pb-muted);
 }
@@ -854,6 +854,19 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+.pb-tag-chips .pb-chip {
+  cursor: grab;
+}
+
+.pb-chip-dragging {
+  opacity: 0.5;
+}
+
+.pb-chip.pb-chip-drop {
+  outline: 1px dashed var(--pb-accent);
+  outline-offset: 1px;
 }
 
 .pb-tag-chips:empty {
