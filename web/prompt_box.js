@@ -149,27 +149,29 @@ function setupNode(node) {
         </div>
       </div>
       <div class="pb-editor-body">
-      <label class="pb-field">
+      <label class="pb-field pb-field-inline">
         <span>标题</span>
         <input class="pb-input-title" type="text" placeholder="留空则自动截取内容" />
       </label>
       <div class="pb-field-row">
-        <label class="pb-field">
+        <label class="pb-field pb-field-inline">
           <span>分类</span>
           <input class="pb-input-category" type="text" placeholder="文生图 / 图片编辑 / 文生视频" />
         </label>
-        <label class="pb-field">
+        <label class="pb-field pb-field-inline">
           <span>分组</span>
           <input class="pb-input-group" type="text" placeholder="人物 / 风景 / 风格" />
         </label>
       </div>
-      <label class="pb-field">
-        <span>标签</span>
-        <div class="pb-tag-edit">
-          <div class="pb-tag-chips"></div>
-          <input class="pb-input-tags" type="text" placeholder="输入后回车添加，可多个" />
-        </div>
-      </label>
+      <div class="pb-field">
+        <label class="pb-field pb-field-inline">
+          <span>标签</span>
+          <div class="pb-tag-edit">
+            <input class="pb-input-tags" type="text" placeholder="输入后回车添加，可多个" />
+          </div>
+        </label>
+        <div class="pb-tag-chips"></div>
+      </div>
       <label class="pb-field">
         <span>正向提示词<span class="pb-required">*</span></span>
         <textarea class="pb-input-content pb-input-positive" rows="4" placeholder="填写正向提示词…"></textarea>
