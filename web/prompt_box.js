@@ -153,14 +153,16 @@ function setupNode(node) {
         <span>标题</span>
         <input class="pb-input-title" type="text" placeholder="留空则自动截取内容" />
       </label>
-      <label class="pb-field">
-        <span>分类</span>
-        <input class="pb-input-category" type="text" placeholder="文生图 / 图片编辑 / 文生视频" />
-      </label>
-      <label class="pb-field">
-        <span>分组</span>
-        <input class="pb-input-group" type="text" placeholder="人物 / 风景 / 风格" />
-      </label>
+      <div class="pb-field-row">
+        <label class="pb-field">
+          <span>分类</span>
+          <input class="pb-input-category" type="text" placeholder="文生图 / 图片编辑 / 文生视频" />
+        </label>
+        <label class="pb-field">
+          <span>分组</span>
+          <input class="pb-input-group" type="text" placeholder="人物 / 风景 / 风格" />
+        </label>
+      </div>
       <label class="pb-field">
         <span>标签</span>
         <div class="pb-tag-edit">

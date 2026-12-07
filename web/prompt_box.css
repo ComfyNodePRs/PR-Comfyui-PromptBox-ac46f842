@@ -749,6 +749,16 @@
   gap: 4px;
 }
 
+.pb-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pb-field-row > .pb-field {
+  min-width: 0;
+}
+
 .pb-field-suggest {
   position: relative;
 }
