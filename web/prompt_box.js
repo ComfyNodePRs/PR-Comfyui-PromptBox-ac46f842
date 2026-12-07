@@ -1096,11 +1096,15 @@ function setupNode(node) {
         body: JSON.stringify(payload),
       });
       const saved = result.prompt;
-      if (saved && state.selectedId === saved.id) {
-        applySelection(saved.id, saved.content, saved.negative_content);
+      if (saved) {
+        // 新增后自动选中该条目；编辑当前选中项时同步刷新输出
+        if (!editingId || state.selectedId === saved.id) {
+          applySelection(saved.id, saved.content, saved.negative_content);
+        }
       }
       closeEditor();
       await loadAll();
+      if (!editingId) locateSelected();
     } catch (error) {
       setStatus(error.message);
     } finally {
