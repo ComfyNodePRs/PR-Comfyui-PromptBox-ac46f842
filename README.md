@@ -79,8 +79,8 @@ D:\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI\user\PromptBox\
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/prompt_box/prompts` | 列表，支持 `category`、`keyword`、`tags`（逗号分隔，多标签按 AND 匹配）、`sort`（如 `updated_desc`）参数，返回含 `group_id`、`group_name`、`tags` |
-| POST | `/prompt_box/prompts` | 新增提示词，payload 支持 `group_name`（不存在时自动创建分组）、`tags` 数组、`negative_content`（负向提示词） |
-| PUT | `/prompt_box/prompts/{id}` | 更新提示词，payload 支持 `group_name`、`tags`、`negative_content` |
+| POST | `/prompt_box/prompts` | 新增提示词，`content`（正向提示词）必填；payload 支持 `group_name`（不存在时自动创建分组）、`tags` 数组、`negative_content`（负向提示词） |
+| PUT | `/prompt_box/prompts/{id}` | 更新提示词，`content` 必填；payload 支持 `group_name`、`tags`、`negative_content` |
 | DELETE | `/prompt_box/prompts/{id}` | 删除提示词 |
 | GET | `/prompt_box/tags` | 标签列表及使用计数 |
 | GET | `/prompt_box/categories` | 分类及数量统计 |

@@ -143,6 +143,7 @@ function setupNode(node) {
       <div class="pb-editor-head">
         <span class="pb-editor-title">新增提示词</span>
         <div class="pb-editor-head-actions">
+          <span class="pb-editor-message"></span>
           <button class="pb-btn pb-primary pb-save" type="button">保存</button>
           <button class="pb-btn pb-cancel" type="button">取消</button>
         </div>
@@ -168,7 +169,7 @@ function setupNode(node) {
         </div>
       </label>
       <label class="pb-field">
-        <span>正向提示词</span>
+        <span>正向提示词<span class="pb-required">*</span></span>
         <textarea class="pb-input-content pb-input-positive" rows="4" placeholder="填写正向提示词…"></textarea>
       </label>
       <label class="pb-field">
@@ -254,7 +255,7 @@ function setupNode(node) {
         <div class="pb-preview-tags"></div>
         <div class="pb-field">
           <div class="pb-preview-field-head">
-            <span>正向提示词</span>
+            <span>正向提示词<span class="pb-required">*</span></span>
             <button class="pb-btn pb-preview-copy-positive" type="button">复制</button>
           </div>
           <textarea class="pb-preview-content pb-preview-positive" placeholder="正向提示词内容"></textarea>
@@ -287,6 +288,7 @@ function setupNode(node) {
     list: root.querySelector(".pb-list"),
     editor: root.querySelector(".pb-editor"),
     editorTitle: root.querySelector(".pb-editor-title"),
+    editorMessage: root.querySelector(".pb-editor-message"),
     inputTitle: root.querySelector(".pb-input-title"),
     inputPositive: root.querySelector(".pb-input-positive"),
     inputNegative: root.querySelector(".pb-input-negative"),
@@ -335,6 +337,15 @@ function setupNode(node) {
   function setStatus(message, ok = false) {
     els.status.textContent = message || "";
     els.status.classList.toggle("pb-status-ok", Boolean(ok) && Boolean(message));
+    // 编辑面板是覆盖层，错误提示同时显示在面板头部
+    if (els.editorMessage) {
+      els.editorMessage.textContent = message || "";
+      els.editorMessage.title = message || "";
+      els.editorMessage.classList.toggle(
+        "pb-status-ok",
+        Boolean(ok) && Boolean(message)
+      );
+    }
   }
 
   // 节点被禁用（2）或旁路（4）时，面板跟随变暗
@@ -1058,8 +1069,8 @@ function setupNode(node) {
   async function saveEditor() {
     const positive = els.inputPositive.value.trim();
     const negative = els.inputNegative.value.trim();
-    if (!positive && !negative) {
-      setStatus("提示词内容不能为空");
+    if (!positive) {
+      setStatus("正向提示词不能为空");
       return;
     }
 
@@ -1276,8 +1287,8 @@ function setupNode(node) {
 
     const positive = els.previewPositive.value.trim();
     const negative = els.previewNegative.value.trim();
-    if (!positive && !negative) {
-      showPreviewMessage("提示词内容不能为空", true);
+    if (!positive) {
+      showPreviewMessage("正向提示词不能为空", true);
       return;
     }
 

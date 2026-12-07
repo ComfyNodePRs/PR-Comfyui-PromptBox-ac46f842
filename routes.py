@@ -59,7 +59,7 @@ def _parse_prompt_payload(
 ) -> tuple[str, str, str, str, str, str, list[str]] | None:
     content = str(data.get("content") or "").strip()
     negative_content = str(data.get("negative_content") or "").strip()
-    if not content and not negative_content:
+    if not content:
         return None
 
     title = str(data.get("title") or "").strip()
@@ -107,7 +107,7 @@ async def create_prompt(request: web.Request) -> web.Response:
 
     payload = _parse_prompt_payload(data)
     if payload is None:
-        return _error("提示词内容不能为空")
+        return _error("正向提示词内容不能为空")
 
     item = storage.create_prompt(*payload)
     return web.json_response({"prompt": item}, status=201)
@@ -127,7 +127,7 @@ async def update_prompt(request: web.Request) -> web.Response:
 
     payload = _parse_prompt_payload(data)
     if payload is None:
-        return _error("提示词内容不能为空")
+        return _error("正向提示词内容不能为空")
 
     item = storage.update_prompt(prompt_id, *payload)
     if item is None:

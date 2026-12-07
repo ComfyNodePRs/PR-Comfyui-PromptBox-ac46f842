@@ -728,6 +728,21 @@
   flex: 0 0 auto;
 }
 
+.pb-editor-message {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 400;
+  color: #ff9b9b;
+}
+
+.pb-editor-message:empty {
+  display: none;
+}
+
 .pb-field {
   display: flex;
   flex-direction: column;
@@ -883,6 +898,12 @@
 .pb-field > span {
   color: var(--pb-muted);
   font-size: 14px;
+}
+
+.pb-required {
+  margin-left: 2px;
+  color: #ff6b6b;
+  font-style: normal;
 }
 
 .pb-field input,
