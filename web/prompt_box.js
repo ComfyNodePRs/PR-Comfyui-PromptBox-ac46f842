@@ -229,6 +229,7 @@ function setupNode(node) {
           <div class="pb-stat"><span class="pb-stat-label">分类</span><span class="pb-stat-value pb-stat-categories">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">分组</span><span class="pb-stat-value pb-stat-groups">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">标签</span><span class="pb-stat-value pb-stat-tags">-</span></div>
+          <div class="pb-stat"><span class="pb-stat-label">收藏</span><span class="pb-stat-value pb-stat-favorites">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">缩略图</span><span class="pb-stat-value pb-stat-thumbs">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">数据库</span><span class="pb-stat-value pb-stat-db">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">可清理</span><span class="pb-stat-value pb-stat-orphans">-</span></div>
@@ -324,6 +325,7 @@ function setupNode(node) {
     statsCategories: root.querySelector(".pb-stat-categories"),
     statsGroups: root.querySelector(".pb-stat-groups"),
     statsTags: root.querySelector(".pb-stat-tags"),
+    statsFavorites: root.querySelector(".pb-stat-favorites"),
     statsThumbs: root.querySelector(".pb-stat-thumbs"),
     statsDb: root.querySelector(".pb-stat-db"),
     statsOrphans: root.querySelector(".pb-stat-orphans"),
@@ -1324,6 +1326,7 @@ function setupNode(node) {
     els.statsCategories.textContent = String(stats.category_count ?? 0);
     els.statsGroups.textContent = String(stats.group_count ?? 0);
     els.statsTags.textContent = String(stats.tag_count ?? 0);
+    els.statsFavorites.textContent = String(stats.favorite_count ?? 0);
     els.statsThumbs.textContent = `${stats.thumbnail_count ?? 0} 张 / ${formatSize(
       stats.thumbnail_bytes
     )}`;

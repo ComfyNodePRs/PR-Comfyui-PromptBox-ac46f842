@@ -765,6 +765,11 @@ def get_stats() -> dict:
                 (FAVORITE_TAG,),
             ).fetchall()
         ]
+        favorite_count = conn.execute(
+            "SELECT COUNT(*) FROM prompt_tag_map m "
+            "JOIN prompt_tags t ON t.id = m.tag_id WHERE t.name = ?",
+            (FAVORITE_TAG,),
+        ).fetchone()[0]
     finally:
         conn.close()
 
@@ -793,6 +798,7 @@ def get_stats() -> dict:
 
     return {
         "prompt_count": prompt_count,
+        "favorite_count": favorite_count,
         "category_count": len(categories),
         "group_count": len(groups),
         "categories": categories,
