@@ -394,6 +394,41 @@ function setupNode(node) {
     }
   }
 
+  function detectLightTheme() {
+    const values = [];
+    try {
+      values.push(app.extensionManager?.setting?.get?.("Comfy.ColorPalette"));
+    } catch {}
+    try {
+      values.push(app.ui?.settings?.getSettingValue?.("Comfy.ColorPalette"));
+    } catch {}
+    for (const value of values) {
+      const text = String(value || "").toLowerCase();
+      if (!text) continue;
+      if (text.includes("light")) return true;
+      if (text.includes("dark")) return false;
+    }
+
+    const style = getComputedStyle(document.documentElement);
+    for (const name of ["--comfy-menu-bg", "--bg-color"]) {
+      const raw = style.getPropertyValue(name).trim();
+      const match = raw.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+      if (match) {
+        const r = Number(match[1]);
+        const g = Number(match[2]);
+        const b = Number(match[3]);
+        return (r * 299 + g * 587 + b * 114) / 1000 > 140;
+      }
+    }
+    return false;
+  }
+
+  function syncTheme() {
+    const light = detectLightTheme();
+    root.classList.toggle("pb-light", light);
+    hoverPreview.classList.toggle("pb-light", light);
+  }
+
   function syncPanelLayout() {
     const vue = isVueNodesMode();
     if (vue === lastVueMode) return;
@@ -1764,9 +1799,11 @@ function setupNode(node) {
   });
 
   // 切换 Nodes 2.0 开关不会重建节点，用轻量轮询确保样式能及时切换
+  syncTheme();
   const layoutTimer = window.setInterval(() => {
     syncPanelLayout();
     syncDisabledState();
+    syncTheme();
   }, 800);
 
   const originalOnRemoved = node.onRemoved;

@@ -913,7 +913,7 @@
   pointer-events: none;
   padding: 4px;
   background: #141418;
-  border: 1px solid var(--pb-border);
+  border: 1px solid #3a3a44;
   border-radius: 8px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
@@ -1045,4 +1045,147 @@
 
 .pb-input-thumb-file::file-selector-button:hover {
   background: #3a3a46;
+}
+
+/* 亮色主题适配：跟随 ComfyUI 的 ColorPalette 设置 */
+.pb-root.pb-light {
+  --pb-bg: #f5f6f8;
+  --pb-card: #ffffff;
+  --pb-card-hover: #eef1f5;
+  --pb-border: #d4d8df;
+  --pb-text: #1f2329;
+  --pb-muted: #667085;
+  --pb-accent: #2f6fdd;
+}
+
+.pb-root.pb-light .pb-filter-btn,
+.pb-root.pb-light .pb-filter-menu,
+.pb-root.pb-light .pb-suggest {
+  background: #ffffff;
+}
+
+.pb-root.pb-light .pb-filter-btn:hover {
+  background: #eef1f5;
+}
+
+.pb-root.pb-light .pb-filter-menu,
+.pb-root.pb-light .pb-suggest {
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+
+.pb-root.pb-light input[type="text"],
+.pb-root.pb-light input[type="search"],
+.pb-root.pb-light select,
+.pb-root.pb-light textarea {
+  background: #ffffff;
+}
+
+.pb-root.pb-light .pb-btn {
+  background: #eceef2;
+}
+
+.pb-root.pb-light .pb-btn:hover {
+  background: #e1e4ea;
+}
+
+.pb-root.pb-light .pb-btn.pb-primary {
+  background: var(--pb-accent);
+  border-color: var(--pb-accent);
+  color: #ffffff;
+}
+
+.pb-root.pb-light .pb-btn.pb-primary:hover {
+  background: #3f7ee8;
+}
+
+.pb-root.pb-light .pb-btn.pb-danger:hover {
+  background: #c0392b;
+  border-color: #c0392b;
+}
+
+.pb-root.pb-light .pb-list::-webkit-scrollbar-thumb,
+.pb-root.pb-light .pb-editor-body::-webkit-scrollbar-thumb,
+.pb-root.pb-light .pb-stats-body::-webkit-scrollbar-thumb {
+  background: #c6cbd3;
+}
+
+.pb-root.pb-light .pb-card.pb-selected,
+.pb-root.pb-light .pb-group.pb-selected > .pb-group-head {
+  background: rgba(47, 111, 221, 0.1);
+}
+
+.pb-root.pb-light .pb-group.pb-selected > .pb-group-head:hover {
+  background: rgba(47, 111, 221, 0.14);
+}
+
+.pb-root.pb-light .pb-group-head {
+  background: #e9edf5;
+  border-color: #cfd7e6;
+}
+
+.pb-root.pb-light .pb-group-head:hover {
+  background: #dfe6f2;
+}
+
+.pb-root.pb-light .pb-group-cat {
+  color: #2f5fbf;
+  background: rgba(47, 111, 221, 0.1);
+}
+
+.pb-root.pb-light .pb-chip {
+  background: rgba(47, 111, 221, 0.1);
+  color: #2f5fbf;
+}
+
+.pb-root.pb-light .pb-chip-more {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.pb-root.pb-light .pb-chip-close:hover {
+  color: #111111;
+}
+
+.pb-root.pb-light .pb-card-negative {
+  color: #b35454;
+}
+
+.pb-root.pb-light .pb-filter-item:hover,
+.pb-root.pb-light .pb-suggest-item:hover {
+  background: rgba(47, 111, 221, 0.08);
+}
+
+.pb-root.pb-light .pb-filter-item-active {
+  color: #2f5fbf;
+  background: rgba(47, 111, 221, 0.12);
+}
+
+.pb-root.pb-light .pb-stat-row span:last-child {
+  color: #2f5fbf;
+}
+
+.pb-root.pb-light .pb-status,
+.pb-root.pb-light .pb-preview-message.pb-error,
+.pb-root.pb-light .pb-stats-message.pb-error,
+.pb-root.pb-light .pb-editor-message {
+  color: #c0392b;
+}
+
+.pb-root.pb-light .pb-status-ok,
+.pb-root.pb-light .pb-preview-message,
+.pb-root.pb-light .pb-stats-message {
+  color: #1f7a45;
+}
+
+.pb-hover-preview.pb-light {
+  background: #ffffff;
+  border-color: #d4d8df;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+}
+
+.pb-root.pb-light .pb-input-thumb-file::file-selector-button {
+  background: #eceef2;
+}
+
+.pb-root.pb-light .pb-input-thumb-file::file-selector-button:hover {
+  background: #e1e4ea;
 }
