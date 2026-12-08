@@ -549,6 +549,7 @@ function setupNode(node) {
       item.addEventListener("click", (event) => {
         event.stopPropagation();
         state.selectedTags = active ? [] : [tag.name];
+        els.tagMenu.hidden = true;
         renderTagFilter();
         loadAll();
       });
