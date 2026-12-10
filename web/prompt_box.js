@@ -90,6 +90,8 @@ function setupNode(node) {
     tags: [],
     selectedTags: [],
     collapsed: new Set(),
+    collapsedInitialized: false,
+    collapsedSelectedId: 0,
     selectedId: Number(idWidget?.value || 0) || 0,
     editingId: null,
     thumbUrl: "",
@@ -438,16 +440,43 @@ function setupNode(node) {
     lastNodeMode = undefined;
   }
 
+  function sectionKeyOf(prompt) {
+    return prompt.group_id
+      ? `g${prompt.group_id}`
+      : `u:${prompt.category || DEFAULT_CATEGORY}`;
+  }
+
+  function applyDefaultCollapse() {
+    if (state.collapsedInitialized) return;
+    state.collapsedInitialized = true;
+    state.collapsedSelectedId = Number(state.selectedId) || 0;
+
+    const selected = state.prompts.find(
+      (prompt) => Number(prompt.id) === Number(state.selectedId)
+    );
+    if (!selected) {
+      state.collapsed.clear();
+      return;
+    }
+
+    const selectedKey = sectionKeyOf(selected);
+    const keys = new Set(state.prompts.map((prompt) => sectionKeyOf(prompt)));
+    state.collapsed = new Set(
+      [...keys].filter((key) => key !== selectedKey)
+    );
+  }
+
   function updateSelectionUI() {
     const selected = Number(state.selectedId) || 0;
     els.list.querySelectorAll(".pb-card").forEach((card) => {
       card.classList.toggle("pb-selected", Number(card.dataset.id) === selected);
     });
     els.list.querySelectorAll(".pb-group").forEach((group) => {
-      group.classList.toggle(
-        "pb-selected",
-        Boolean(group.querySelector(".pb-card.pb-selected"))
+      const key = group.dataset.key;
+      const hasSelected = state.prompts.some(
+        (prompt) => Number(prompt.id) === selected && sectionKeyOf(prompt) === key
       );
+      group.classList.toggle("pb-selected", hasSelected);
     });
   }
 
@@ -986,14 +1015,24 @@ function setupNode(node) {
     const body = document.createElement("div");
     body.className = "pb-group-body";
     body.hidden = state.collapsed.has(section.key);
-    for (const prompt of section.prompts) {
-      body.appendChild(buildCard(prompt));
+
+    const fillBody = () => {
+      if (body.dataset.filled === "1") return;
+      body.dataset.filled = "1";
+      for (const prompt of section.prompts) {
+        body.appendChild(buildCard(prompt));
+      }
+    };
+
+    if (!body.hidden) {
+      fillBody();
     }
 
     head.addEventListener("click", () => {
       const collapsed = state.collapsed.has(section.key);
       if (collapsed) {
         state.collapsed.delete(section.key);
+        fillBody();
       } else {
         state.collapsed.add(section.key);
       }
@@ -1210,6 +1249,7 @@ function setupNode(node) {
       state.categories = categoryResult.categories || [];
       state.groups = groupResult.groups || [];
       state.tags = tagResult.tags || [];
+      applyDefaultCollapse();
       setStatus("");
     } catch (error) {
       setStatus(`加载失败：${error.message}`);
@@ -1512,26 +1552,15 @@ function setupNode(node) {
     return els.list.querySelector(`.pb-card[data-id="${id}"]`);
   }
 
-  function expandGroupOf(card) {
-    const group = card.closest(".pb-group");
-    if (!group) return;
-
-    const key = group.dataset.key;
-    if (key) state.collapsed.delete(key);
-    const body = group.querySelector(".pb-group-body");
-    if (body) body.hidden = false;
-    const arrow = group.querySelector(".pb-group-arrow");
-    if (arrow) arrow.textContent = "▾";
-  }
-
   async function locateSelected() {
-    if (!Number(state.selectedId)) {
+    const id = Number(state.selectedId) || 0;
+    if (!id) {
       return;
     }
 
-    let card = findSelectedCard();
+    let prompt = state.prompts.find((item) => Number(item.id) === id);
     if (
-      !card &&
+      !prompt &&
       (state.keyword || state.category || state.selectedTags.length)
     ) {
       state.keyword = "";
@@ -1539,15 +1568,34 @@ function setupNode(node) {
       state.selectedTags = [];
       els.search.value = "";
       await loadAll();
-      card = findSelectedCard();
+      prompt = state.prompts.find((item) => Number(item.id) === id);
     }
 
+    if (!prompt) {
+      setStatus("当前提示词不在列表中");
+      return;
+    }
+
+    if (state.collapsed.has(sectionKeyOf(prompt))) {
+      const key = sectionKeyOf(prompt);
+      const group = [...els.list.querySelectorAll(".pb-group")].find(
+        (item) => item.dataset.key === key
+      );
+      const head = group?.querySelector(".pb-group-head");
+      if (head) {
+        head.click();
+      } else {
+        state.collapsed.delete(key);
+        renderList();
+      }
+    }
+
+    const card = findSelectedCard();
     if (!card) {
       setStatus("当前提示词不在列表中");
       return;
     }
 
-    expandGroupOf(card);
     setStatus("");
 
     const listRect = els.list.getBoundingClientRect();
@@ -1830,6 +1878,15 @@ function setupNode(node) {
       node.size[0] = MIN_WIDTH;
     }
     state.selectedId = Number(idWidget?.value || 0) || 0;
+    if (
+      state.prompts.length &&
+      state.collapsedInitialized &&
+      Number(state.selectedId) !== state.collapsedSelectedId
+    ) {
+      state.collapsedInitialized = false;
+      applyDefaultCollapse();
+      renderList();
+    }
     updateSelectionUI();
     syncDisabledState();
     syncPanelLayout();
