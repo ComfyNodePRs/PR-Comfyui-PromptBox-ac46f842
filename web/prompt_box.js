@@ -470,6 +470,27 @@ function setupNode(node) {
     root.classList.toggle("pb-vue-node", vue);
     // 渲染模式切换后重新评估禁用样式
     lastNodeMode = undefined;
+    syncVueOffset();
+  }
+
+  function syncVueOffset() {
+    if (!root.classList.contains("pb-vue-node")) return;
+
+    const nodeEl = root.closest("[data-node-id]");
+    if (!nodeEl) return;
+
+    const nodeRect = nodeEl.getBoundingClientRect();
+    const rootRect = root.getBoundingClientRect();
+    if (!nodeRect.height || !rootRect.height) return;
+
+    // 面板顶部到节点顶部的距离包含标题栏、内边距和隐藏控件行，
+    // 除以缩放比例后换算为 CSS 像素，避免画布缩放时偏移失准
+    const scale = nodeEl.offsetHeight
+      ? nodeRect.height / nodeEl.offsetHeight
+      : 1;
+    const topDelta = (rootRect.top - nodeRect.top) / (scale || 1);
+    const offset = Math.min(200, Math.max(24, Math.round(topDelta + 6)));
+    root.style.setProperty("--pb-vue-offset", `${offset}px`);
   }
 
   function sectionKeyOf(prompt) {
@@ -1975,11 +1996,14 @@ function setupNode(node) {
   });
 
   // 切换 Nodes 2.0 开关不会重建节点，用轻量轮询确保样式能及时切换
+  syncPanelLayout();
   syncTheme();
+  syncVueOffset();
   const layoutTimer = window.setInterval(() => {
     syncPanelLayout();
     syncDisabledState();
     syncTheme();
+    syncVueOffset();
   }, 800);
 
   const originalOnRemoved = node.onRemoved;
