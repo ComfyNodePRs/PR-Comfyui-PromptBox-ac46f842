@@ -234,6 +234,13 @@ export function createRenderer(ctx) {
     ].join("|");
   }
 
+  function buildInitialBadge(text) {
+    const badge = document.createElement("span");
+    badge.className = "pb-thumb-initial";
+    badge.textContent = text;
+    return badge;
+  }
+
   function buildCard(prompt) {
     const card = document.createElement("div");
     card.className = "pb-card";
@@ -250,12 +257,12 @@ export function createRenderer(ctx) {
       img.loading = "lazy";
       img.addEventListener("error", () => {
         img.remove();
-        thumb.textContent = initial;
+        thumb.appendChild(buildInitialBadge(initial));
       });
       attachThumbHover(img, thumbSrc);
       thumb.appendChild(img);
     } else {
-      thumb.textContent = initial;
+      thumb.appendChild(buildInitialBadge(initial));
     }
 
     const info = document.createElement("div");
@@ -380,12 +387,12 @@ export function createRenderer(ctx) {
       img.loading = "lazy";
       img.addEventListener("error", () => {
         img.remove();
-        groupThumb.textContent = groupInitial;
+        groupThumb.appendChild(buildInitialBadge(groupInitial));
       });
       attachThumbHover(img, groupThumbSrc);
       groupThumb.appendChild(img);
     } else {
-      groupThumb.textContent = groupInitial;
+      groupThumb.appendChild(buildInitialBadge(groupInitial));
     }
 
     const name = document.createElement("span");

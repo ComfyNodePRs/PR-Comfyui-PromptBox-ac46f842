@@ -361,6 +361,21 @@
   display: block;
 }
 
+/* 无缩略图时的文字占位：圆形底 */
+.pb-thumb-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--pb-accent-soft);
+  color: var(--pb-accent-text);
+  font-size: 22px;
+  font-weight: 600;
+  user-select: none;
+}
+
 .pb-info {
   min-width: 0;
   display: flex;
@@ -523,6 +538,12 @@
   height: 100%;
   object-fit: contain;
   display: block;
+}
+
+.pb-group-thumb .pb-thumb-initial {
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
 }
 
 .pb-group-name {
