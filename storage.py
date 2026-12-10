@@ -215,12 +215,27 @@ def _clear_missing_thumbnails(
     conn: sqlite3.Connection, table: str, items: list[dict]
 ) -> None:
     """把缩略图文件已丢失的记录字段清空。"""
+    local_items = [
+        item
+        for item in items
+        if str(item.get("thumbnail") or "").startswith(THUMBNAIL_PREFIX)
+    ]
+    if not local_items:
+        return
+
+    try:
+        existing = set(os.listdir(get_thumbnail_dir()))
+    except OSError:
+        existing = set()
+
     stale_ids = []
-    for item in items:
-        cleaned = _sanitize_thumbnail(item.get("thumbnail", ""))
-        if cleaned != item.get("thumbnail", ""):
-            item["thumbnail"] = cleaned
-            stale_ids.append(item["id"])
+    for item in local_items:
+        url = str(item.get("thumbnail") or "")
+        name = url[len(THUMBNAIL_PREFIX) :]
+        if name and name in existing:
+            continue
+        item["thumbnail"] = ""
+        stale_ids.append(item["id"])
 
     if not stale_ids:
         return

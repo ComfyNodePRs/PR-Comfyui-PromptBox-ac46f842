@@ -1189,3 +1189,66 @@
 .pb-root.pb-light .pb-input-thumb-file::file-selector-button:hover {
   background: #e1e4ea;
 }
+
+/* 面板内确认弹窗 */
+.pb-confirm {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.pb-confirm[hidden] {
+  display: none;
+}
+
+.pb-confirm-box {
+  width: min(340px, 100%);
+  padding: 16px;
+  background: var(--pb-bg);
+  border: 1px solid var(--pb-border);
+  border-radius: 8px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pb-confirm-message {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--pb-text);
+  word-break: break-word;
+}
+
+.pb-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.pb-btn.pb-confirm-ok {
+  background: #c0392b;
+  border-color: #c0392b;
+  color: #ffffff;
+}
+
+.pb-btn.pb-confirm-ok:hover {
+  background: #d0453a;
+  border-color: #d0453a;
+}
+
+.pb-root.pb-light .pb-btn.pb-confirm-ok {
+  background: #c0392b;
+  border-color: #c0392b;
+  color: #ffffff;
+}
+
+.pb-root.pb-light .pb-btn.pb-confirm-ok:hover {
+  background: #d0453a;
+  border-color: #d0453a;
+}

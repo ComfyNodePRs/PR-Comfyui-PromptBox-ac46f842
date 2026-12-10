@@ -277,6 +277,15 @@ function setupNode(node) {
         </div>
       </div>
     </div>
+    <div class="pb-confirm" hidden>
+      <div class="pb-confirm-box">
+        <div class="pb-confirm-message"></div>
+        <div class="pb-confirm-actions">
+          <button class="pb-btn pb-confirm-cancel" type="button">取消</button>
+          <button class="pb-btn pb-confirm-ok" type="button">确定</button>
+        </div>
+      </div>
+    </div>
   `;
 
   const els = {
@@ -321,6 +330,10 @@ function setupNode(node) {
     groupCancel: root.querySelector(".pb-group-cancel"),
     stats: root.querySelector(".pb-stats"),
     statsClose: root.querySelector(".pb-stats-close"),
+    confirm: root.querySelector(".pb-confirm"),
+    confirmMessage: root.querySelector(".pb-confirm-message"),
+    confirmOk: root.querySelector(".pb-confirm-ok"),
+    confirmCancel: root.querySelector(".pb-confirm-cancel"),
     statsClean: root.querySelector(".pb-stats-clean"),
     statsMessage: root.querySelector(".pb-stats-message"),
     statsPrompts: root.querySelector(".pb-stat-prompts"),
@@ -345,6 +358,25 @@ function setupNode(node) {
     previewMessage: root.querySelector(".pb-preview-message"),
     previewClose: root.querySelector(".pb-preview-close"),
   };
+
+  let confirmResolve = null;
+
+  function confirmDialog(message, okLabel = "确定") {
+    els.confirmMessage.textContent = message;
+    els.confirmOk.textContent = okLabel;
+    els.confirm.hidden = false;
+    return new Promise((resolve) => {
+      confirmResolve = resolve;
+    });
+  }
+
+  function closeConfirm(result) {
+    if (els.confirm.hidden) return;
+    els.confirm.hidden = true;
+    const resolve = confirmResolve;
+    confirmResolve = null;
+    resolve?.(result);
+  }
 
   function setStatus(message, ok = false) {
     els.status.textContent = message || "";
@@ -953,6 +985,7 @@ function setupNode(node) {
     );
 
     card.append(thumb, info, actions);
+    card.dataset.signature = promptSignature(prompt);
     return card;
   }
 
@@ -960,6 +993,7 @@ function setupNode(node) {
     const wrap = document.createElement("div");
     wrap.className = "pb-group";
     wrap.dataset.key = section.key;
+    wrap._pbSection = section;
 
     const head = document.createElement("div");
     head.className = "pb-group-head";
@@ -1019,7 +1053,7 @@ function setupNode(node) {
     const fillBody = () => {
       if (body.dataset.filled === "1") return;
       body.dataset.filled = "1";
-      for (const prompt of section.prompts) {
+      for (const prompt of wrap._pbSection.prompts) {
         body.appendChild(buildCard(prompt));
       }
     };
@@ -1127,8 +1161,9 @@ function setupNode(node) {
   }
 
   async function removeGroup(section) {
-    const ok = window.confirm(
-      `确定删除分组「${section.title}」？\n组内提示词会保留，但变为未分组。`
+    const ok = await confirmDialog(
+      `确定删除分组「${section.title}」？组内提示词会保留，但变为未分组。`,
+      "删除"
     );
     if (!ok) return;
 
@@ -1142,10 +1177,72 @@ function setupNode(node) {
     }
   }
 
-  function renderList() {
-    els.list.innerHTML = "";
+  const sectionCache = new Map();
 
+  function promptSignature(prompt) {
+    return JSON.stringify([
+      prompt.title,
+      prompt.content,
+      prompt.negative_content,
+      prompt.thumbnail,
+      prompt.favorite ? 1 : 0,
+      prompt.group_id,
+      prompt.category,
+      prompt.group_name,
+      prompt.tags,
+    ]);
+  }
+
+  function sectionSignature(section) {
+    const group = state.groups.find((item) => item.id === section.groupId);
+    return [
+      section.groupId,
+      section.title,
+      section.category,
+      group?.thumbnail || "",
+      section.prompts.map((prompt) => prompt.id).join(","),
+    ].join("|");
+  }
+
+  function syncSectionCards(body, prompts) {
+    const existing = new Map();
+    body.querySelectorAll(".pb-card").forEach((card) => {
+      existing.set(Number(card.dataset.id), card);
+    });
+
+    for (const prompt of prompts) {
+      const signature = promptSignature(prompt);
+      const card = existing.get(Number(prompt.id));
+      if (card && card.dataset.signature === signature) {
+        body.appendChild(card);
+        existing.delete(Number(prompt.id));
+        continue;
+      }
+      const next = buildCard(prompt);
+      if (card) {
+        card.replaceWith(next);
+      } else {
+        body.appendChild(next);
+      }
+      existing.delete(Number(prompt.id));
+    }
+
+    existing.forEach((card) => card.remove());
+  }
+
+  function updateSectionEntry(el, section) {
+    const count = el.querySelector(".pb-group-count");
+    if (count) count.textContent = String(section.prompts.length);
+
+    const body = el.querySelector(".pb-group-body");
+    if (!body || body.hidden || body.dataset.filled !== "1") return;
+    syncSectionCards(body, section.prompts);
+  }
+
+  function renderList() {
     if (!state.prompts.length) {
+      sectionCache.clear();
+      els.list.innerHTML = "";
       const empty = document.createElement("div");
       empty.className = "pb-empty";
       empty.textContent =
@@ -1178,11 +1275,35 @@ function setupNode(node) {
     const ordered = [...sections.values()];
     ordered.sort((a, b) => (a.groupId ? 0 : 1) - (b.groupId ? 0 : 1));
 
-    const fragment = document.createDocumentFragment();
-    for (const section of ordered) {
-      fragment.appendChild(buildSection(section));
+    const empty = els.list.querySelector(".pb-empty");
+    if (empty) empty.remove();
+
+    const keys = new Set(ordered.map((section) => section.key));
+    for (const [key, entry] of sectionCache) {
+      if (!keys.has(key)) {
+        entry.el.remove();
+        sectionCache.delete(key);
+      }
     }
-    els.list.appendChild(fragment);
+
+    for (const section of ordered) {
+      const signature = sectionSignature(section);
+      const entry = sectionCache.get(section.key);
+      if (entry && entry.signature === signature) {
+        entry.el._pbSection = section;
+        updateSectionEntry(entry.el, section);
+        els.list.appendChild(entry.el);
+        continue;
+      }
+
+      const el = buildSection(section);
+      if (entry) {
+        entry.el.replaceWith(el);
+      }
+      sectionCache.set(section.key, { el, signature });
+      els.list.appendChild(el);
+    }
+
     updateSelectionUI();
   }
 
@@ -1354,7 +1475,8 @@ function setupNode(node) {
 
   async function removePrompt(prompt) {
     const name = (prompt.title || prompt.content || "").slice(0, 16);
-    if (!window.confirm(`确定删除提示词「${name}」？`)) return;
+    const ok = await confirmDialog(`确定删除提示词「${name}」？`, "删除");
+    if (!ok) return;
 
     try {
       await requestJson(`${API_BASE}/prompts/${prompt.id}`, { method: "DELETE" });
@@ -1699,6 +1821,11 @@ function setupNode(node) {
   els.locate.addEventListener("click", () => locateSelected());
   els.statsOpen.addEventListener("click", () => openStats());
   els.statsClose.addEventListener("click", closeStats);
+  els.confirmCancel.addEventListener("click", () => closeConfirm(false));
+  els.confirmOk.addEventListener("click", () => closeConfirm(true));
+  els.confirm.addEventListener("click", (event) => {
+    if (event.target === els.confirm) closeConfirm(false);
+  });
   els.previewClose.addEventListener("click", closePreview);
   els.previewCopyPositive.addEventListener("click", () =>
     copyPreviewText(els.previewPositive, "正向提示词")
@@ -1709,8 +1836,9 @@ function setupNode(node) {
   els.previewSave.addEventListener("click", () => savePreview());
 
   els.statsClean.addEventListener("click", async () => {
-    const ok = window.confirm(
-      "确定清理未被任何提示词或分组引用的缩略图？此操作不可撤销。"
+    const ok = await confirmDialog(
+      "确定清理未被任何提示词或分组引用的缩略图？此操作不可撤销。",
+      "清理"
     );
     if (!ok) return;
 

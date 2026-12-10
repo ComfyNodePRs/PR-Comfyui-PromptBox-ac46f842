@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import os
 import re
@@ -285,7 +286,7 @@ async def upload_thumbnail(request: web.Request) -> web.Response:
         return _error("图片不能超过 10MB", status=413)
 
     try:
-        raw = _compress_image(raw, ext)
+        raw = await asyncio.to_thread(_compress_image, raw, ext)
     except Exception:
         return _error("图片解析失败，请更换图片后重试")
 
