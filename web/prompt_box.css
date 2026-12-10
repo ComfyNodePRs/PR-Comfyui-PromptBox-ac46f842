@@ -23,6 +23,8 @@
   --pb-group-bg: #1a1f2b;
   --pb-group-border: #2c3550;
   --pb-group-hover-bg: #212836;
+  --pb-group-selected-bg: #21293a;
+  --pb-group-selected-hover-bg: #242f47;
   --pb-scrollbar: #3d3d48;
   --pb-negative: #d19a9a;
   --pb-error: #ff9b9b;
@@ -460,6 +462,9 @@
 }
 
 .pb-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -476,13 +481,13 @@
 }
 
 .pb-group.pb-selected > .pb-group-head {
-  background: var(--pb-accent-soft);
+  background: var(--pb-group-selected-bg);
   border-color: var(--pb-accent);
   box-shadow: inset 0 0 0 1px var(--pb-accent-ring);
 }
 
 .pb-group.pb-selected > .pb-group-head:hover {
-  background: var(--pb-accent-soft-hover);
+  background: var(--pb-group-selected-hover-bg);
 }
 
 .pb-group-arrow {
@@ -1156,6 +1161,8 @@
   --pb-group-bg: #e9edf5;
   --pb-group-border: #cfd7e6;
   --pb-group-hover-bg: #dfe6f2;
+  --pb-group-selected-bg: #e1e9f5;
+  --pb-group-selected-hover-bg: #dde6f5;
   --pb-scrollbar: #c6cbd3;
   --pb-negative: #b35454;
   --pb-error: #c0392b;
