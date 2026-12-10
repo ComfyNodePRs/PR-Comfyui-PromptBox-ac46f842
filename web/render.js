@@ -364,7 +364,9 @@ export function createRenderer(ctx) {
 
     const arrow = document.createElement("span");
     arrow.className = "pb-group-arrow";
-    arrow.textContent = state.collapsed.has(section.key) ? "▸" : "▾";
+    arrow.classList.toggle("pb-collapsed", state.collapsed.has(section.key));
+    arrow.innerHTML =
+      '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.6 1.8 L7.4 5 L2.6 8.2 Z" /></svg>';
 
     const groupThumb = document.createElement("span");
     groupThumb.className = "pb-group-thumb";
@@ -435,7 +437,7 @@ export function createRenderer(ctx) {
         state.collapsed.add(section.key);
       }
       body.hidden = !collapsed;
-      arrow.textContent = collapsed ? "▾" : "▸";
+      arrow.classList.toggle("pb-collapsed", !collapsed);
     });
 
     wrap.append(head, body);
