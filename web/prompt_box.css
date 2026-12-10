@@ -664,8 +664,8 @@
 }
 
 .pb-stats-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 4px;
   max-height: 120px;
   overflow-y: auto;
@@ -676,6 +676,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
   padding: 4px 8px;
   background: var(--pb-card);
   border-radius: 4px;
