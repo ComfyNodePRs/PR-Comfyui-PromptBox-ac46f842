@@ -320,10 +320,8 @@
 
 .pb-card.pb-selected {
   background: var(--pb-accent-soft);
-  border-color: var(--pb-accent);
-  box-shadow:
-    inset 0 0 0 1px var(--pb-accent-ring),
-    0 0 0 1px var(--pb-accent-glow);
+  border-color: var(--pb-accent-ring);
+  box-shadow: inset 0 0 0 1px var(--pb-accent-soft-hover);
 }
 
 .pb-card.pb-locate {
@@ -482,8 +480,8 @@
 
 .pb-group.pb-selected > .pb-group-head {
   background: var(--pb-group-selected-bg);
-  border-color: var(--pb-accent);
-  box-shadow: inset 0 0 0 1px var(--pb-accent-ring);
+  border-color: var(--pb-accent-ring);
+  box-shadow: inset 0 0 0 1px var(--pb-accent-soft-hover);
 }
 
 .pb-group.pb-selected > .pb-group-head:hover {
