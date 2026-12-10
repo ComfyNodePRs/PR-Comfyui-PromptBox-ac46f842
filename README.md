@@ -105,8 +105,13 @@ PromptBox/
 ├── routes.py          # HTTP 接口
 ├── storage.py         # SQLite 存储层
 └── web/
-    ├── prompt_box.js  # 节点内嵌面板
-    └── prompt_box.css # 面板样式
+    ├── prompt_box.js  # 节点注册、状态与工具栏事件
+    ├── api.js         # 后端接口封装
+    ├── render.js      # 列表、分组、卡片与筛选渲染
+    ├── editor.js      # 新增/编辑/预览/统计等浮层
+    ├── template.js    # 面板静态结构
+    ├── utils.js       # 通用常量与 DOM 工具
+    └── prompt_box.css # 面板样式（颜色统一走 CSS 变量）
 ```
 
 ## 开发提示

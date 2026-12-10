@@ -1,0 +1,557 @@
+// 列表与筛选渲染
+import { setPromptFavorite } from "./api.js";
+import {
+  DEFAULT_CATEGORY,
+  SORT_KEY,
+  SORT_OPTIONS,
+  buildTagChip,
+  makeButton,
+  resolveThumb,
+  sectionKeyOf,
+} from "./utils.js";
+
+export function createRenderer(ctx) {
+  const { state, els } = ctx;
+
+  const sectionCache = new Map();
+
+  const hoverPreview = document.createElement("div");
+  hoverPreview.className = "pb-hover-preview";
+  hoverPreview.hidden = true;
+  document.body.appendChild(hoverPreview);
+
+  function positionHoverPreview(event) {
+    const pad = 16;
+    const rect = hoverPreview.getBoundingClientRect();
+    let left = event.clientX + pad;
+    let top = event.clientY + pad;
+    if (left + rect.width > window.innerWidth - 8) {
+      left = event.clientX - rect.width - pad;
+    }
+    if (top + rect.height > window.innerHeight - 8) {
+      top = event.clientY - rect.height - pad;
+    }
+    hoverPreview.style.left = `${Math.max(8, left)}px`;
+    hoverPreview.style.top = `${Math.max(8, top)}px`;
+  }
+
+  function showHoverPreview(event, src) {
+    if (!src) return;
+    hoverPreview.innerHTML = "";
+    const big = document.createElement("img");
+    big.src = src;
+    big.alt = "缩略图大图";
+    hoverPreview.appendChild(big);
+    hoverPreview.hidden = false;
+    positionHoverPreview(event);
+  }
+
+  function hideHoverPreview() {
+    hoverPreview.hidden = true;
+  }
+
+  function attachThumbHover(img, src) {
+    img.addEventListener("mouseenter", (event) => showHoverPreview(event, src));
+    img.addEventListener("mousemove", positionHoverPreview);
+    img.addEventListener("mouseleave", hideHoverPreview);
+  }
+
+  function favoriteTagName() {
+    return state.tags.find((tag) => tag.favorite)?.name || "";
+  }
+
+  function applyDefaultCollapse() {
+    if (state.collapsedInitialized) return;
+    state.collapsedInitialized = true;
+    state.collapsedSelectedId = Number(state.selectedId) || 0;
+
+    const selected = state.prompts.find(
+      (prompt) => Number(prompt.id) === Number(state.selectedId)
+    );
+    if (!selected) {
+      state.collapsed.clear();
+      return;
+    }
+
+    const selectedKey = sectionKeyOf(selected);
+    const keys = new Set(state.prompts.map((prompt) => sectionKeyOf(prompt)));
+    state.collapsed = new Set([...keys].filter((key) => key !== selectedKey));
+  }
+
+  function updateSelectionUI() {
+    const selected = Number(state.selectedId) || 0;
+    els.list.querySelectorAll(".pb-card").forEach((card) => {
+      card.classList.toggle("pb-selected", Number(card.dataset.id) === selected);
+    });
+    els.list.querySelectorAll(".pb-group").forEach((group) => {
+      const key = group.dataset.key;
+      const hasSelected = state.prompts.some(
+        (prompt) => Number(prompt.id) === selected && sectionKeyOf(prompt) === key
+      );
+      group.classList.toggle("pb-selected", hasSelected);
+    });
+  }
+
+  function renderCategories() {
+    const current = state.category || "";
+    els.categoryLabel.textContent = current || "全部分类";
+
+    const options = [
+      { value: "", text: "全部分类" },
+      ...state.categories.map((item) => ({
+        value: item.category,
+        text: `${item.category} (${item.count})`,
+      })),
+    ];
+
+    els.categoryMenu.innerHTML = "";
+    for (const option of options) {
+      const item = document.createElement("div");
+      item.className = "pb-filter-item";
+      if (option.value === current) item.classList.add("pb-filter-item-active");
+      item.textContent = option.text;
+      item.title = option.text;
+      item.addEventListener("click", () => {
+        state.category = option.value;
+        els.categoryMenu.hidden = true;
+        ctx.loadAll();
+      });
+      els.categoryMenu.appendChild(item);
+    }
+  }
+
+  function renderTagFilter() {
+    const selectedName = state.selectedTags[0] || "";
+    els.tagLabel.textContent = selectedName
+      ? selectedName === favoriteTagName()
+        ? "收藏☆"
+        : selectedName
+      : "全部标签";
+
+    els.tagMenu.innerHTML = "";
+    if (!state.tags.length) {
+      const empty = document.createElement("div");
+      empty.className = "pb-filter-empty";
+      empty.textContent = "暂无标签";
+      els.tagMenu.appendChild(empty);
+      return;
+    }
+
+    const favoriteTag = state.tags.find((tag) => tag.favorite);
+    const normalTags = state.tags.filter((tag) => !tag.favorite);
+
+    const appendItem = (tag) => {
+      const item = document.createElement("div");
+      item.className = "pb-filter-item";
+      const active = state.selectedTags.includes(tag.name);
+      if (active) {
+        item.classList.add("pb-filter-item-active");
+      }
+      const label = tag.favorite ? "收藏☆" : tag.name;
+      item.textContent = `${label} (${tag.count})`;
+      item.title = item.textContent;
+      item.addEventListener("click", (event) => {
+        event.stopPropagation();
+        state.selectedTags = active ? [] : [tag.name];
+        els.tagMenu.hidden = true;
+        renderTagFilter();
+        ctx.loadAll();
+      });
+      els.tagMenu.appendChild(item);
+    };
+
+    const clear = document.createElement("div");
+    clear.className = "pb-filter-item";
+    clear.textContent = "清除标签筛选";
+    clear.addEventListener("click", () => {
+      state.selectedTags = [];
+      els.tagMenu.hidden = true;
+      renderTagFilter();
+      ctx.loadAll();
+    });
+    els.tagMenu.appendChild(clear);
+
+    if (favoriteTag) {
+      appendItem(favoriteTag);
+    }
+
+    if (normalTags.length) {
+      const separator = document.createElement("div");
+      separator.className = "pb-filter-sep";
+      els.tagMenu.appendChild(separator);
+
+      for (const tag of normalTags) {
+        appendItem(tag);
+      }
+    }
+  }
+
+  function renderSort() {
+    const current =
+      SORT_OPTIONS.find((option) => option.value === state.sort) ||
+      SORT_OPTIONS[0];
+    els.sortBtn.title = `排序：${current.label}`;
+
+    els.sortMenu.innerHTML = "";
+    for (const option of SORT_OPTIONS) {
+      const item = document.createElement("div");
+      item.className = "pb-filter-item";
+      if (option.value === state.sort) item.classList.add("pb-filter-item-active");
+      item.textContent = option.label;
+      item.addEventListener("click", () => {
+        state.sort = option.value;
+        window.localStorage.setItem(SORT_KEY, option.value);
+        els.sortMenu.hidden = true;
+        renderSort();
+        ctx.loadAll();
+      });
+      els.sortMenu.appendChild(item);
+    }
+  }
+
+  function promptSignature(prompt) {
+    return JSON.stringify([
+      prompt.title,
+      prompt.content,
+      prompt.negative_content,
+      prompt.thumbnail,
+      prompt.favorite ? 1 : 0,
+      prompt.group_id,
+      prompt.category,
+      prompt.group_name,
+      prompt.tags,
+    ]);
+  }
+
+  function sectionSignature(section) {
+    const group = state.groups.find((item) => item.id === section.groupId);
+    return [
+      section.groupId,
+      section.title,
+      section.category,
+      group?.thumbnail || "",
+      section.prompts.map((prompt) => prompt.id).join(","),
+    ].join("|");
+  }
+
+  function buildCard(prompt) {
+    const card = document.createElement("div");
+    card.className = "pb-card";
+    card.dataset.id = String(prompt.id);
+
+    const thumb = document.createElement("div");
+    thumb.className = "pb-thumb";
+    const thumbSrc = resolveThumb(prompt.thumbnail);
+    const initial = (prompt.title || prompt.content || "?").slice(0, 1);
+    if (thumbSrc) {
+      const img = document.createElement("img");
+      img.src = thumbSrc;
+      img.alt = prompt.title || "";
+      img.loading = "lazy";
+      img.addEventListener("error", () => {
+        img.remove();
+        thumb.textContent = initial;
+      });
+      attachThumbHover(img, thumbSrc);
+      thumb.appendChild(img);
+    } else {
+      thumb.textContent = initial;
+    }
+
+    const info = document.createElement("div");
+    info.className = "pb-info";
+
+    const titleRow = document.createElement("div");
+    titleRow.className = "pb-card-title-row";
+
+    const title = document.createElement("div");
+    title.className = "pb-card-title";
+    title.textContent = prompt.title || "(无标题)";
+    titleRow.appendChild(title);
+
+    const favorite = Boolean(prompt.favorite);
+    const favBtn = document.createElement("button");
+    favBtn.type = "button";
+    favBtn.className = `pb-fav-btn${favorite ? " pb-fav-active" : ""}`;
+    favBtn.title = favorite ? "取消收藏" : "收藏";
+    favBtn.textContent = favorite ? "★" : "☆";
+    favBtn.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      const next = !prompt.favorite;
+      try {
+        await setPromptFavorite(prompt.id, next);
+      } catch (error) {
+        ctx.setStatus(`收藏失败：${error.message}`);
+        return;
+      }
+      prompt.favorite = next;
+      const favName = favoriteTagName();
+      if (favName && state.selectedTags.includes(favName)) {
+        await ctx.loadAll();
+        return;
+      }
+      const favTag = state.tags.find((tag) => tag.favorite);
+      if (favTag) {
+        favTag.count = Math.max(
+          0,
+          (Number(favTag.count) || 0) + (next ? 1 : -1)
+        );
+        renderTagFilter();
+      }
+      favBtn.textContent = next ? "★" : "☆";
+      favBtn.classList.toggle("pb-fav-active", next);
+      favBtn.title = next ? "取消收藏" : "收藏";
+    });
+    titleRow.appendChild(favBtn);
+
+    const content = document.createElement("div");
+    content.className = "pb-card-content";
+    content.textContent = prompt.content || "";
+
+    info.append(titleRow, content);
+
+    const negativeContent = String(prompt.negative_content || "").trim();
+    if (negativeContent) {
+      card.classList.add("pb-has-negative");
+      const negative = document.createElement("div");
+      negative.className = "pb-card-negative";
+      negative.textContent = `负向：${negativeContent}`;
+      info.appendChild(negative);
+    }
+
+    const tags = prompt.tags || [];
+    if (tags.length) {
+      const tagRow = document.createElement("div");
+      tagRow.className = "pb-card-tags";
+      for (const tag of tags.slice(0, 3)) {
+        tagRow.appendChild(buildTagChip(tag));
+      }
+      if (tags.length > 3) {
+        const more = document.createElement("span");
+        more.className = "pb-chip pb-chip-more";
+        more.textContent = `+${tags.length - 3}`;
+        more.title = tags.slice(3).join("、");
+        tagRow.appendChild(more);
+      }
+      info.appendChild(tagRow);
+    }
+
+    card.addEventListener("click", () =>
+      ctx.applySelection(prompt.id, prompt.content, prompt.negative_content)
+    );
+
+    const actions = document.createElement("div");
+    actions.className = "pb-card-actions";
+    actions.append(
+      makeButton("预览", "", () => ctx.openPreview(prompt)),
+      makeButton("编辑", "", () => ctx.openEditor(prompt)),
+      makeButton("删除", "pb-danger", () => ctx.removePrompt(prompt))
+    );
+
+    card.append(thumb, info, actions);
+    card.dataset.signature = promptSignature(prompt);
+    return card;
+  }
+
+  function buildSection(section) {
+    const wrap = document.createElement("div");
+    wrap.className = "pb-group";
+    wrap.dataset.key = section.key;
+    wrap._pbSection = section;
+
+    const head = document.createElement("div");
+    head.className = "pb-group-head";
+
+    const arrow = document.createElement("span");
+    arrow.className = "pb-group-arrow";
+    arrow.textContent = state.collapsed.has(section.key) ? "▸" : "▾";
+
+    const groupThumb = document.createElement("span");
+    groupThumb.className = "pb-group-thumb";
+    const group = state.groups.find((item) => item.id === section.groupId);
+    const groupThumbSrc = resolveThumb(group?.thumbnail);
+    const groupInitial = (section.title || "组").slice(0, 1);
+    if (groupThumbSrc) {
+      const img = document.createElement("img");
+      img.src = groupThumbSrc;
+      img.alt = section.title;
+      img.loading = "lazy";
+      img.addEventListener("error", () => {
+        img.remove();
+        groupThumb.textContent = groupInitial;
+      });
+      attachThumbHover(img, groupThumbSrc);
+      groupThumb.appendChild(img);
+    } else {
+      groupThumb.textContent = groupInitial;
+    }
+
+    const name = document.createElement("span");
+    name.className = "pb-group-name";
+    name.textContent = section.title;
+
+    const category = document.createElement("span");
+    category.className = "pb-group-cat";
+    category.textContent = section.category;
+
+    const count = document.createElement("span");
+    count.className = "pb-group-count";
+    count.textContent = String(section.prompts.length);
+
+    head.append(arrow, groupThumb, name, category, count);
+
+    if (section.groupId) {
+      const groupActions = document.createElement("div");
+      groupActions.className = "pb-group-actions";
+      groupActions.append(
+        makeButton("编辑", "", () => ctx.openGroupEditor(section)),
+        makeButton("删除", "pb-danger", () => ctx.removeGroup(section))
+      );
+      head.appendChild(groupActions);
+    }
+
+    const body = document.createElement("div");
+    body.className = "pb-group-body";
+    body.hidden = state.collapsed.has(section.key);
+
+    const fillBody = () => {
+      if (body.dataset.filled === "1") return;
+      body.dataset.filled = "1";
+      for (const prompt of wrap._pbSection.prompts) {
+        body.appendChild(buildCard(prompt));
+      }
+    };
+
+    if (!body.hidden) {
+      fillBody();
+    }
+
+    head.addEventListener("click", () => {
+      const collapsed = state.collapsed.has(section.key);
+      if (collapsed) {
+        state.collapsed.delete(section.key);
+        fillBody();
+      } else {
+        state.collapsed.add(section.key);
+      }
+      body.hidden = !collapsed;
+      arrow.textContent = collapsed ? "▾" : "▸";
+    });
+
+    wrap.append(head, body);
+    return wrap;
+  }
+
+  function syncSectionCards(body, prompts) {
+    const existing = new Map();
+    body.querySelectorAll(".pb-card").forEach((card) => {
+      existing.set(Number(card.dataset.id), card);
+    });
+
+    for (const prompt of prompts) {
+      const signature = promptSignature(prompt);
+      const card = existing.get(Number(prompt.id));
+      if (card && card.dataset.signature === signature) {
+        body.appendChild(card);
+        existing.delete(Number(prompt.id));
+        continue;
+      }
+      const next = buildCard(prompt);
+      if (card) {
+        card.replaceWith(next);
+      } else {
+        body.appendChild(next);
+      }
+      existing.delete(Number(prompt.id));
+    }
+
+    existing.forEach((card) => card.remove());
+  }
+
+  function updateSectionEntry(el, section) {
+    const count = el.querySelector(".pb-group-count");
+    if (count) count.textContent = String(section.prompts.length);
+
+    const body = el.querySelector(".pb-group-body");
+    if (!body || body.hidden || body.dataset.filled !== "1") return;
+    syncSectionCards(body, section.prompts);
+  }
+
+  function renderList() {
+    if (!state.prompts.length) {
+      sectionCache.clear();
+      els.list.innerHTML = "";
+      const empty = document.createElement("div");
+      empty.className = "pb-empty";
+      empty.textContent =
+        state.keyword || state.category || state.selectedTags.length
+          ? "没有匹配的提示词"
+          : "还没有提示词，点击右上角「+ 新增」开始保存";
+      els.list.appendChild(empty);
+      return;
+    }
+
+    const sections = new Map();
+    for (const prompt of state.prompts) {
+      const key = prompt.group_id
+        ? `g${prompt.group_id}`
+        : `u:${prompt.category || DEFAULT_CATEGORY}`;
+      let section = sections.get(key);
+      if (!section) {
+        section = {
+          key,
+          groupId: prompt.group_id || 0,
+          title: prompt.group_name || "未分组",
+          category: prompt.category || DEFAULT_CATEGORY,
+          prompts: [],
+        };
+        sections.set(key, section);
+      }
+      section.prompts.push(prompt);
+    }
+
+    const ordered = [...sections.values()];
+    ordered.sort((a, b) => (a.groupId ? 0 : 1) - (b.groupId ? 0 : 1));
+
+    const empty = els.list.querySelector(".pb-empty");
+    if (empty) empty.remove();
+
+    const keys = new Set(ordered.map((section) => section.key));
+    for (const [key, entry] of sectionCache) {
+      if (!keys.has(key)) {
+        entry.el.remove();
+        sectionCache.delete(key);
+      }
+    }
+
+    for (const section of ordered) {
+      const signature = sectionSignature(section);
+      const entry = sectionCache.get(section.key);
+      if (entry && entry.signature === signature) {
+        entry.el._pbSection = section;
+        updateSectionEntry(entry.el, section);
+        els.list.appendChild(entry.el);
+        continue;
+      }
+
+      const el = buildSection(section);
+      if (entry) {
+        entry.el.replaceWith(el);
+      }
+      sectionCache.set(section.key, { el, signature });
+      els.list.appendChild(el);
+    }
+
+    updateSelectionUI();
+  }
+
+  return {
+    hoverPreview,
+    applyDefaultCollapse,
+    updateSelectionUI,
+    renderCategories,
+    renderTagFilter,
+    renderSort,
+    renderList,
+  };
+}

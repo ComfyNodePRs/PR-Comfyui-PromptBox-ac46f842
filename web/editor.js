@@ -1,0 +1,649 @@
+// 编辑器、预览、统计等浮层
+import {
+  cleanupThumbnails,
+  createPrompt,
+  deleteGroup,
+  deletePrompt,
+  getStats,
+  updateGroup,
+  updatePrompt,
+  uploadImage,
+} from "./api.js";
+import {
+  DEFAULT_CATEGORY,
+  attachSuggestions,
+  buildTagChip,
+  formatSize,
+  imageFileFromPaste,
+  resolveThumb,
+} from "./utils.js";
+
+export function createEditor(ctx) {
+  const { state, els } = ctx;
+
+  let confirmResolve = null;
+
+  function confirmDialog(message, okLabel = "确定") {
+    els.confirmMessage.textContent = message;
+    els.confirmOk.textContent = okLabel;
+    els.confirm.hidden = false;
+    return new Promise((resolve) => {
+      confirmResolve = resolve;
+    });
+  }
+
+  function closeConfirm(result) {
+    if (els.confirm.hidden) return;
+    els.confirm.hidden = true;
+    const resolve = confirmResolve;
+    confirmResolve = null;
+    resolve?.(result);
+  }
+
+  // ---- 标签编辑 ----
+  function renderEditingTags() {
+    els.tagChips.innerHTML = "";
+    let draggingTag = null;
+
+    for (const tag of state.editingTags) {
+      const chip = buildTagChip(
+        tag,
+        (name) => {
+          state.editingTags = state.editingTags.filter((item) => item !== name);
+          renderEditingTags();
+        },
+        true
+      );
+
+      chip.addEventListener("dragstart", (event) => {
+        draggingTag = tag;
+        chip.classList.add("pb-chip-dragging");
+        event.dataTransfer?.setData("text/plain", tag);
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+      });
+
+      chip.addEventListener("dragend", () => {
+        draggingTag = null;
+        chip.classList.remove("pb-chip-dragging");
+        els.tagChips
+          .querySelectorAll(".pb-chip-drop")
+          .forEach((item) => item.classList.remove("pb-chip-drop"));
+      });
+
+      chip.addEventListener("dragover", (event) => {
+        if (!draggingTag || draggingTag === tag) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+        chip.classList.add("pb-chip-drop");
+      });
+
+      chip.addEventListener("dragleave", () => {
+        chip.classList.remove("pb-chip-drop");
+      });
+
+      chip.addEventListener("drop", (event) => {
+        chip.classList.remove("pb-chip-drop");
+        if (!draggingTag || draggingTag === tag) return;
+        event.preventDefault();
+        const from = state.editingTags.indexOf(draggingTag);
+        const to = state.editingTags.indexOf(tag);
+        if (from < 0 || to < 0 || from === to) return;
+        const [moved] = state.editingTags.splice(from, 1);
+        state.editingTags.splice(to, 0, moved);
+        draggingTag = null;
+        renderEditingTags();
+      });
+
+      els.tagChips.appendChild(chip);
+    }
+  }
+
+  function addEditingTag(raw) {
+    const name = String(raw || "").trim().slice(0, 32);
+    if (!name) return;
+    if (!state.editingTags.some((tag) => tag.toLowerCase() === name.toLowerCase())) {
+      state.editingTags.push(name);
+    }
+    els.inputTags.value = "";
+    renderEditingTags();
+  }
+
+  // ---- 提示词编辑器 ----
+  function renderThumbPreview() {
+    els.thumbPreview.innerHTML = "";
+    if (!state.thumbUrl) {
+      els.thumbPreview.textContent = "无图";
+      return;
+    }
+    const img = document.createElement("img");
+    img.src = state.thumbUrl;
+    img.alt = "缩略图预览";
+    img.addEventListener("error", () => {
+      els.thumbPreview.textContent = "失效";
+    });
+    els.thumbPreview.appendChild(img);
+  }
+
+  function openEditor(prompt) {
+    state.editingId = prompt ? prompt.id : null;
+    state.thumbUrl = prompt ? resolveThumb(prompt.thumbnail) : "";
+    els.editorTitle.textContent = prompt ? "编辑提示词" : "新增提示词";
+    els.inputTitle.value = prompt?.title || "";
+    els.inputCategory.value = prompt?.category || "";
+    els.inputGroup.value = prompt?.group_name || "";
+    state.editingTags = [...(prompt?.tags || [])];
+    els.inputTags.value = "";
+    renderEditingTags();
+    els.inputPositive.value = prompt?.content || "";
+    els.inputNegative.value = prompt?.negative_content || "";
+    els.inputThumbUrl.value = state.thumbUrl;
+    els.inputThumbFile.value = "";
+    renderThumbPreview();
+    ctx.setStatus("");
+    els.editor.hidden = false;
+    els.inputPositive.focus();
+  }
+
+  function closeEditor() {
+    els.editor.hidden = true;
+    state.editingId = null;
+    state.thumbUrl = "";
+    state.editingTags = [];
+    renderEditingTags();
+    ctx.setStatus("");
+  }
+
+  async function saveEditor() {
+    const positive = els.inputPositive.value.trim();
+    const negative = els.inputNegative.value.trim();
+    if (!positive) {
+      ctx.setStatus("正向提示词不能为空");
+      return;
+    }
+
+    const payload = {
+      title: els.inputTitle.value.trim(),
+      category: els.inputCategory.value.trim(),
+      group_name: els.inputGroup.value.trim(),
+      content: positive,
+      negative_content: negative,
+      thumbnail: state.thumbUrl,
+      tags: [...state.editingTags],
+    };
+
+    const editingId = state.editingId;
+
+    els.save.disabled = true;
+    try {
+      const result = editingId
+        ? await updatePrompt(editingId, payload)
+        : await createPrompt(payload);
+      const saved = result.prompt;
+      if (saved) {
+        // 新增后自动选中该条目；编辑当前选中项时同步刷新输出
+        if (!editingId || state.selectedId === saved.id) {
+          ctx.applySelection(saved.id, saved.content, saved.negative_content);
+        }
+      }
+      closeEditor();
+      await ctx.loadAll();
+      if (!editingId) ctx.locateSelected();
+    } catch (error) {
+      ctx.setStatus(error.message);
+    } finally {
+      els.save.disabled = false;
+    }
+  }
+
+  async function uploadThumbnail(file) {
+    if (!file) return;
+
+    ctx.setStatus("上传中…");
+
+    try {
+      const result = await uploadImage(file);
+      state.thumbUrl = result.url || "";
+      els.inputThumbUrl.value = state.thumbUrl;
+      renderThumbPreview();
+      ctx.setStatus("");
+    } catch (error) {
+      ctx.setStatus(error.message);
+    }
+  }
+
+  async function removePrompt(prompt) {
+    const name = (prompt.title || prompt.content || "").slice(0, 16);
+    const ok = await confirmDialog(`确定删除提示词「${name}」？`, "删除");
+    if (!ok) return;
+
+    try {
+      await deletePrompt(prompt.id);
+      if (state.selectedId === prompt.id) ctx.applySelection(0, "", "");
+      await ctx.loadAll();
+    } catch (error) {
+      ctx.setStatus(error.message);
+    }
+  }
+
+  // ---- 分组编辑器 ----
+  function renderGroupThumbPreview() {
+    els.groupThumbPreview.innerHTML = "";
+    if (!state.groupThumbUrl) {
+      els.groupThumbPreview.textContent = "无图";
+      return;
+    }
+    const img = document.createElement("img");
+    img.src = state.groupThumbUrl;
+    img.alt = "分组缩略图预览";
+    img.addEventListener("error", () => {
+      els.groupThumbPreview.textContent = "失效";
+    });
+    els.groupThumbPreview.appendChild(img);
+  }
+
+  function openGroupEditor(section) {
+    const group = state.groups.find((item) => item.id === section.groupId);
+    state.editingGroupId = section.groupId;
+    state.groupThumbUrl = resolveThumb(group?.thumbnail);
+    els.groupNameInput.value = section.title;
+    els.groupThumbUrl.value = state.groupThumbUrl;
+    els.groupThumbFile.value = "";
+    renderGroupThumbPreview();
+    ctx.setStatus("");
+    els.groupEditor.hidden = false;
+    els.groupNameInput.focus();
+  }
+
+  function closeGroupEditor() {
+    els.groupEditor.hidden = true;
+    state.editingGroupId = null;
+    state.groupThumbUrl = "";
+    ctx.setStatus("");
+  }
+
+  async function uploadGroupThumbnail(file) {
+    if (!file) return;
+
+    ctx.setStatus("上传中…");
+
+    try {
+      const result = await uploadImage(file);
+      state.groupThumbUrl = result.url || "";
+      els.groupThumbUrl.value = state.groupThumbUrl;
+      renderGroupThumbPreview();
+      ctx.setStatus("");
+    } catch (error) {
+      ctx.setStatus(error.message);
+    }
+  }
+
+  async function saveGroupEditor() {
+    const name = els.groupNameInput.value.trim();
+    if (!name) {
+      ctx.setStatus("分组名称不能为空");
+      return;
+    }
+
+    const groupId = state.editingGroupId;
+    if (!groupId) return;
+
+    els.groupSave.disabled = true;
+    try {
+      await updateGroup(groupId, { name, thumbnail: state.groupThumbUrl });
+      closeGroupEditor();
+      await ctx.loadAll();
+    } catch (error) {
+      ctx.setStatus(error.message);
+    } finally {
+      els.groupSave.disabled = false;
+    }
+  }
+
+  async function removeGroup(section) {
+    const ok = await confirmDialog(
+      `确定删除分组「${section.title}」？组内提示词会保留，但变为未分组。`,
+      "删除"
+    );
+    if (!ok) return;
+
+    try {
+      await deleteGroup(section.groupId);
+      await ctx.loadAll();
+    } catch (error) {
+      ctx.setStatus(error.message);
+    }
+  }
+
+  // ---- 预览 ----
+  function showPreviewMessage(message, isError = false) {
+    els.previewMessage.textContent = message || "";
+    els.previewMessage.title = message || "";
+    els.previewMessage.classList.toggle("pb-error", Boolean(message) && isError);
+  }
+
+  function openPreview(prompt) {
+    state.previewPrompt = prompt;
+    els.previewTitle.textContent = prompt.title || "(无标题)";
+    els.previewTags.innerHTML = "";
+    for (const tag of prompt.tags || []) {
+      els.previewTags.appendChild(buildTagChip(tag));
+    }
+    els.previewPositive.value = prompt.content || "";
+    els.previewNegative.value = prompt.negative_content || "";
+    showPreviewMessage("");
+    els.preview.hidden = false;
+  }
+
+  function closePreview() {
+    els.preview.hidden = true;
+    state.previewPrompt = null;
+    showPreviewMessage("");
+  }
+
+  async function copyPreviewText(element, label) {
+    const text = element.value;
+    if (!text.trim()) {
+      showPreviewMessage(`${label}没有内容`, true);
+      return;
+    }
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        element.select();
+        document.execCommand("copy");
+      }
+      showPreviewMessage(`已复制${label}`);
+    } catch (error) {
+      showPreviewMessage("复制失败", true);
+    }
+  }
+
+  async function savePreview() {
+    const prompt = state.previewPrompt;
+    if (!prompt) return;
+
+    const positive = els.previewPositive.value.trim();
+    const negative = els.previewNegative.value.trim();
+    if (!positive) {
+      showPreviewMessage("正向提示词不能为空", true);
+      return;
+    }
+
+    els.previewSave.disabled = true;
+    try {
+      const result = await updatePrompt(prompt.id, {
+        title: prompt.title,
+        category: prompt.category,
+        group_name: prompt.group_name || "",
+        content: positive,
+        negative_content: negative,
+        thumbnail: prompt.thumbnail,
+        tags: prompt.tags || [],
+      });
+      const saved = result.prompt;
+      state.previewPrompt = saved;
+      els.previewTitle.textContent = saved.title || "(无标题)";
+      if (Number(state.selectedId) === saved.id) {
+        ctx.applySelection(saved.id, saved.content, saved.negative_content);
+      }
+      showPreviewMessage("已保存");
+      await ctx.loadAll();
+    } catch (error) {
+      showPreviewMessage(error.message, true);
+    } finally {
+      els.previewSave.disabled = false;
+    }
+  }
+
+  // ---- 统计 ----
+  function fillStatRows(container, rows) {
+    container.innerHTML = "";
+    if (!rows.length) {
+      const empty = document.createElement("div");
+      empty.className = "pb-stats-empty";
+      empty.textContent = "暂无";
+      container.appendChild(empty);
+      return;
+    }
+
+    for (const row of rows) {
+      const item = document.createElement("div");
+      item.className = "pb-stat-row";
+      const label = document.createElement("span");
+      label.textContent = row.label;
+      label.title = row.label;
+      const value = document.createElement("span");
+      value.textContent = row.value;
+      item.append(label, value);
+      container.appendChild(item);
+    }
+  }
+
+  function renderStats(stats) {
+    els.statsPrompts.textContent = String(stats.prompt_count ?? 0);
+    els.statsCategories.textContent = String(stats.category_count ?? 0);
+    els.statsGroups.textContent = String(stats.group_count ?? 0);
+    els.statsTags.textContent = String(stats.tag_count ?? 0);
+    els.statsFavorites.textContent = String(stats.favorite_count ?? 0);
+    els.statsThumbs.textContent = `${stats.thumbnail_count ?? 0} 张 / ${formatSize(
+      stats.thumbnail_bytes
+    )}`;
+    els.statsDb.textContent = formatSize(stats.db_bytes);
+    els.statsOrphans.textContent = `${stats.orphan_count ?? 0} 张 / ${formatSize(
+      stats.orphan_bytes
+    )}`;
+
+    fillStatRows(
+      els.statsCatsList,
+      (stats.categories || []).map((item) => ({
+        label: item.category,
+        value: String(item.count),
+      }))
+    );
+    fillStatRows(
+      els.statsGroupsList,
+      (stats.groups || []).map((item) => ({
+        label: `${item.category} / ${item.name}`,
+        value: String(item.count),
+      }))
+    );
+    fillStatRows(
+      els.statsTagsList,
+      (stats.tags || []).map((item) => ({
+        label: item.name,
+        value: String(item.count),
+      }))
+    );
+  }
+
+  function showStatsMessage(message, isError = false) {
+    els.statsMessage.textContent = message || "";
+    els.statsMessage.title = message || "";
+    els.statsMessage.classList.toggle("pb-error", Boolean(message) && isError);
+  }
+
+  async function loadStats() {
+    const stats = await getStats();
+    renderStats(stats);
+    return stats;
+  }
+
+  async function openStats() {
+    els.stats.hidden = false;
+    showStatsMessage("");
+    try {
+      await loadStats();
+    } catch (error) {
+      showStatsMessage(`加载失败：${error.message}`, true);
+    }
+  }
+
+  function closeStats() {
+    els.stats.hidden = true;
+    showStatsMessage("");
+  }
+
+  // ---- 事件绑定 ----
+  function bindEvents() {
+    attachSuggestions(els.inputCategory, () =>
+      state.categories.map((item) => item.category)
+    );
+    attachSuggestions(els.inputGroup, () => {
+      const typedCategory = els.inputCategory.value.trim();
+      const groups = typedCategory
+        ? state.groups.filter((group) => group.category === typedCategory)
+        : state.groups;
+      return groups.map((group) => ({
+        value: group.name,
+        label: typedCategory ? group.name : `${group.category} / ${group.name}`,
+        onPick: () => {
+          els.inputCategory.value = group.category;
+          els.inputGroup.value = group.name;
+        },
+      }));
+    });
+    attachSuggestions(els.inputTags, () =>
+      state.tags
+        .filter((tag) => !tag.favorite)
+        .map((tag) => ({
+          value: tag.name,
+          label: `${tag.name} (${tag.count})`,
+          onPick: () => addEditingTag(tag.name),
+        }))
+    );
+
+    els.inputTags.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === "," || event.key === "，") {
+        event.preventDefault();
+        addEditingTag(els.inputTags.value);
+        return;
+      }
+      if (event.key === "Backspace" && !els.inputTags.value && state.editingTags.length) {
+        state.editingTags.pop();
+        renderEditingTags();
+      }
+    });
+
+    els.inputCategory.addEventListener("input", () => {
+      const value = els.inputGroup.value.trim();
+      if (!value) return;
+      const category = els.inputCategory.value.trim() || DEFAULT_CATEGORY;
+      const matched = state.groups.some(
+        (group) => group.name === value && group.category === category
+      );
+      const belongsOther = state.groups.some(
+        (group) => group.name === value && group.category !== category
+      );
+      if (!matched && belongsOther) els.inputGroup.value = "";
+    });
+
+    els.statsOpen.addEventListener("click", () => openStats());
+    els.statsClose.addEventListener("click", closeStats);
+    els.confirmCancel.addEventListener("click", () => closeConfirm(false));
+    els.confirmOk.addEventListener("click", () => closeConfirm(true));
+    els.confirm.addEventListener("click", (event) => {
+      if (event.target === els.confirm) closeConfirm(false);
+    });
+    els.previewClose.addEventListener("click", closePreview);
+    els.previewCopyPositive.addEventListener("click", () =>
+      copyPreviewText(els.previewPositive, "正向提示词")
+    );
+    els.previewCopyNegative.addEventListener("click", () =>
+      copyPreviewText(els.previewNegative, "负向提示词")
+    );
+    els.previewSave.addEventListener("click", () => savePreview());
+
+    els.statsClean.addEventListener("click", async () => {
+      const ok = await confirmDialog(
+        "确定清理未被任何提示词或分组引用的缩略图？此操作不可撤销。",
+        "清理"
+      );
+      if (!ok) return;
+
+      els.statsClean.disabled = true;
+      try {
+        const result = await cleanupThumbnails();
+        await loadStats();
+        const parts = [];
+        if (result.removed) {
+          parts.push(
+            `已清理 ${result.removed} 张图片，释放 ${formatSize(result.freed_bytes)}`
+          );
+        }
+        if (result.deleted_groups) {
+          parts.push(`删除 ${result.deleted_groups} 个空分组`);
+        }
+        if (result.cleared) {
+          parts.push(`清空 ${result.cleared} 条失效引用`);
+        }
+        showStatsMessage(parts.length ? parts.join("；") : "没有需要清理的内容");
+      } catch (error) {
+        showStatsMessage(error.message, true);
+      } finally {
+        els.statsClean.disabled = false;
+      }
+    });
+
+    els.add.addEventListener("click", () => openEditor(null));
+    els.cancel.addEventListener("click", closeEditor);
+    els.save.addEventListener("click", saveEditor);
+
+    els.inputThumbUrl.addEventListener("input", () => {
+      state.thumbUrl = els.inputThumbUrl.value.trim();
+      renderThumbPreview();
+    });
+
+    els.inputThumbFile.addEventListener("change", () => {
+      uploadThumbnail(els.inputThumbFile.files?.[0]);
+    });
+
+    els.thumbEdit.addEventListener("paste", (event) => {
+      const file = imageFileFromPaste(event);
+      if (!file) return;
+      event.preventDefault();
+      event.stopPropagation();
+      uploadThumbnail(file);
+    });
+
+    els.groupCancel.addEventListener("click", closeGroupEditor);
+    els.groupSave.addEventListener("click", saveGroupEditor);
+
+    els.groupThumbUrl.addEventListener("input", () => {
+      state.groupThumbUrl = els.groupThumbUrl.value.trim();
+      renderGroupThumbPreview();
+    });
+
+    els.groupThumbFile.addEventListener("change", () => {
+      uploadGroupThumbnail(els.groupThumbFile.files?.[0]);
+    });
+
+    els.groupThumbEdit.addEventListener("paste", (event) => {
+      const file = imageFileFromPaste(event);
+      if (!file) return;
+      event.preventDefault();
+      event.stopPropagation();
+      uploadGroupThumbnail(file);
+    });
+  }
+
+  return {
+    confirmDialog,
+    closeConfirm,
+    openEditor,
+    closeEditor,
+    saveEditor,
+    uploadThumbnail,
+    removePrompt,
+    openGroupEditor,
+    closeGroupEditor,
+    saveGroupEditor,
+    removeGroup,
+    openPreview,
+    closePreview,
+    openStats,
+    closeStats,
+    bindEvents,
+  };
+}
