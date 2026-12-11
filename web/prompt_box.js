@@ -93,7 +93,12 @@ function setupNode(node) {
     try {
       const [listResult, categoryResult, groupResult, tagResult] =
         await Promise.all([
-          listPrompts(state),
+          listPrompts({
+            keyword: state.keyword,
+            category: state.category,
+            tags: state.selectedTags,
+            sort: state.sort,
+          }),
           getCategories(),
           getGroups(),
           getTags(),
@@ -112,6 +117,7 @@ function setupNode(node) {
     ctx.renderCategories();
     ctx.renderTagFilter();
     ctx.renderList();
+    ctx.expandSelectedSection();
   }
 
   function findSelectedCard() {

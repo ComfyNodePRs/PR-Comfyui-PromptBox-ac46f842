@@ -92,6 +92,25 @@ export function createRenderer(ctx) {
     });
   }
 
+  function expandSelectedSection() {
+    const id = Number(state.selectedId) || 0;
+    if (!id) return;
+    const prompt = state.prompts.find((item) => Number(item.id) === id);
+    if (!prompt) return;
+    const key = sectionKeyOf(prompt);
+    if (!state.collapsed.has(key)) return;
+    const group = [...els.list.querySelectorAll(".pb-group")].find(
+      (item) => item.dataset.key === key
+    );
+    const head = group?.querySelector(".pb-group-head");
+    if (head) {
+      head.click();
+    } else {
+      state.collapsed.delete(key);
+      ctx.renderList();
+    }
+  }
+
   function renderCategories() {
     const current = state.category || "";
     els.categoryLabel.textContent = current || "全部分类";
@@ -557,6 +576,7 @@ export function createRenderer(ctx) {
   return {
     hoverPreview,
     applyDefaultCollapse,
+    expandSelectedSection,
     updateSelectionUI,
     renderCategories,
     renderTagFilter,
