@@ -22,6 +22,14 @@ export async function requestJson(url, options) {
   return data;
 }
 
+function jsonRequest(url, method, payload) {
+  return requestJson(url, {
+    method,
+    headers: JSON_HEADERS,
+    body: JSON.stringify(payload),
+  });
+}
+
 export function listPrompts({ keyword, category, tags, sort }) {
   const params = new URLSearchParams();
   if (keyword) params.set("keyword", keyword);
@@ -49,27 +57,15 @@ export function getStats() {
 }
 
 export function createPrompt(payload) {
-  return requestJson(`${API_BASE}/prompts`, {
-    method: "POST",
-    headers: JSON_HEADERS,
-    body: JSON.stringify(payload),
-  });
+  return jsonRequest(`${API_BASE}/prompts`, "POST", payload);
 }
 
 export function updatePrompt(id, payload) {
-  return requestJson(`${API_BASE}/prompts/${id}`, {
-    method: "PUT",
-    headers: JSON_HEADERS,
-    body: JSON.stringify(payload),
-  });
+  return jsonRequest(`${API_BASE}/prompts/${id}`, "PUT", payload);
 }
 
 export function setPromptFavorite(id, favorite) {
-  return requestJson(`${API_BASE}/prompts/${id}/favorite`, {
-    method: "PUT",
-    headers: JSON_HEADERS,
-    body: JSON.stringify({ favorite }),
-  });
+  return jsonRequest(`${API_BASE}/prompts/${id}/favorite`, "PUT", { favorite });
 }
 
 export function deletePrompt(id) {
@@ -77,11 +73,7 @@ export function deletePrompt(id) {
 }
 
 export function updateGroup(id, payload) {
-  return requestJson(`${API_BASE}/groups/${id}`, {
-    method: "PUT",
-    headers: JSON_HEADERS,
-    body: JSON.stringify(payload),
-  });
+  return jsonRequest(`${API_BASE}/groups/${id}`, "PUT", payload);
 }
 
 export function deleteGroup(id) {
@@ -89,10 +81,8 @@ export function deleteGroup(id) {
 }
 
 export function mergeGroup(sourceId, targetId) {
-  return requestJson(`${API_BASE}/groups/${sourceId}/merge`, {
-    method: "POST",
-    headers: JSON_HEADERS,
-    body: JSON.stringify({ target_id: targetId }),
+  return jsonRequest(`${API_BASE}/groups/${sourceId}/merge`, "POST", {
+    target_id: targetId,
   });
 }
 

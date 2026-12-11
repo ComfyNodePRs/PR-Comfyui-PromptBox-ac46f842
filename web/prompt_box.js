@@ -13,7 +13,6 @@ import {
   SORT_OPTIONS,
   ensureStyles,
   hideWidget,
-  sectionKeyOf,
 } from "./utils.js";
 
 const NODE_TYPE = "PromptBox";
@@ -151,19 +150,7 @@ function setupNode(node) {
       return;
     }
 
-    if (state.collapsed.has(sectionKeyOf(prompt))) {
-      const key = sectionKeyOf(prompt);
-      const group = [...els.list.querySelectorAll(".pb-group")].find(
-        (item) => item.dataset.key === key
-      );
-      const head = group?.querySelector(".pb-group-head");
-      if (head) {
-        head.click();
-      } else {
-        state.collapsed.delete(key);
-        ctx.renderList();
-      }
-    }
+    ctx.expandSelectedSection();
 
     const card = findSelectedCard();
     if (!card) {
@@ -299,31 +286,22 @@ function setupNode(node) {
     }
   }
 
-  els.categoryBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    closeFilterMenus(els.categoryMenu);
-    els.categoryMenu.hidden = !els.categoryMenu.hidden;
-  });
+  const FILTERS = [
+    [els.categoryBtn, els.categoryMenu],
+    [els.tagBtn, els.tagMenu],
+    [els.sortBtn, els.sortMenu],
+  ];
 
-  els.tagBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    closeFilterMenus(els.tagMenu);
-    els.tagMenu.hidden = !els.tagMenu.hidden;
-  });
-
-  els.sortBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    closeFilterMenus(els.sortMenu);
-    els.sortMenu.hidden = !els.sortMenu.hidden;
-  });
+  for (const [button, menu] of FILTERS) {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeFilterMenus(menu);
+      menu.hidden = !menu.hidden;
+    });
+  }
 
   document.addEventListener("click", (event) => {
-    const filters = [
-      [els.categoryBtn, els.categoryMenu],
-      [els.tagBtn, els.tagMenu],
-      [els.sortBtn, els.sortMenu],
-    ];
-    for (const [button, menu] of filters) {
+    for (const [button, menu] of FILTERS) {
       if (
         !menu.hidden &&
         !button.contains(event.target) &&
@@ -331,30 +309,6 @@ function setupNode(node) {
       ) {
         menu.hidden = true;
       }
-    }
-  });
-
-  root.addEventListener("click", (event) => {
-    if (
-      !els.categoryMenu.hidden &&
-      !els.categoryBtn.contains(event.target) &&
-      !els.categoryMenu.contains(event.target)
-    ) {
-      els.categoryMenu.hidden = true;
-    }
-    if (
-      !els.tagMenu.hidden &&
-      !els.tagBtn.contains(event.target) &&
-      !els.tagMenu.contains(event.target)
-    ) {
-      els.tagMenu.hidden = true;
-    }
-    if (
-      !els.sortMenu.hidden &&
-      !els.sortBtn.contains(event.target) &&
-      !els.sortMenu.contains(event.target)
-    ) {
-      els.sortMenu.hidden = true;
     }
   });
 

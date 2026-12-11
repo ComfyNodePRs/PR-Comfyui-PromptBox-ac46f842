@@ -111,6 +111,23 @@ export function createRenderer(ctx) {
     }
   }
 
+  function renderFilterMenu(menu, options, activeValue, onPick) {
+    menu.innerHTML = "";
+    for (const option of options) {
+      const item = document.createElement("div");
+      item.className = "pb-filter-item";
+      if (option.value === activeValue) item.classList.add("pb-filter-item-active");
+      const text = option.text || option.label;
+      item.textContent = text;
+      item.title = text;
+      item.addEventListener("click", () => {
+        onPick(option);
+        menu.hidden = true;
+      });
+      menu.appendChild(item);
+    }
+  }
+
   function renderCategories() {
     const current = state.category || "";
     els.categoryLabel.textContent = current || "全部分类";
@@ -123,20 +140,10 @@ export function createRenderer(ctx) {
       })),
     ];
 
-    els.categoryMenu.innerHTML = "";
-    for (const option of options) {
-      const item = document.createElement("div");
-      item.className = "pb-filter-item";
-      if (option.value === current) item.classList.add("pb-filter-item-active");
-      item.textContent = option.text;
-      item.title = option.text;
-      item.addEventListener("click", () => {
-        state.category = option.value;
-        els.categoryMenu.hidden = true;
-        ctx.loadAll();
-      });
-      els.categoryMenu.appendChild(item);
-    }
+    renderFilterMenu(els.categoryMenu, options, current, (option) => {
+      state.category = option.value;
+      ctx.loadAll();
+    });
   }
 
   function renderTagFilter() {
@@ -181,7 +188,7 @@ export function createRenderer(ctx) {
 
     const clear = document.createElement("div");
     clear.className = "pb-filter-item";
-    clear.textContent = "清除标签筛选";
+    clear.textContent = "全部标签";
     clear.addEventListener("click", () => {
       state.selectedTags = [];
       els.tagMenu.hidden = true;
@@ -211,21 +218,12 @@ export function createRenderer(ctx) {
       SORT_OPTIONS[0];
     els.sortBtn.title = `排序：${current.label}`;
 
-    els.sortMenu.innerHTML = "";
-    for (const option of SORT_OPTIONS) {
-      const item = document.createElement("div");
-      item.className = "pb-filter-item";
-      if (option.value === state.sort) item.classList.add("pb-filter-item-active");
-      item.textContent = option.label;
-      item.addEventListener("click", () => {
-        state.sort = option.value;
-        window.localStorage.setItem(SORT_KEY, option.value);
-        els.sortMenu.hidden = true;
-        renderSort();
-        ctx.loadAll();
-      });
-      els.sortMenu.appendChild(item);
-    }
+    renderFilterMenu(els.sortMenu, SORT_OPTIONS, state.sort, (option) => {
+      state.sort = option.value;
+      window.localStorage.setItem(SORT_KEY, option.value);
+      renderSort();
+      ctx.loadAll();
+    });
   }
 
   function promptSignature(prompt) {
@@ -260,6 +258,23 @@ export function createRenderer(ctx) {
     return badge;
   }
 
+  function fillThumb(container, { src, initial, alt }) {
+    if (src) {
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = alt;
+      img.loading = "lazy";
+      img.addEventListener("error", () => {
+        img.remove();
+        container.appendChild(buildInitialBadge(initial));
+      });
+      attachThumbHover(img, src);
+      container.appendChild(img);
+    } else {
+      container.appendChild(buildInitialBadge(initial));
+    }
+  }
+
   function buildCard(prompt) {
     const card = document.createElement("div");
     card.className = "pb-card";
@@ -269,20 +284,7 @@ export function createRenderer(ctx) {
     thumb.className = "pb-thumb";
     const thumbSrc = resolveThumb(prompt.thumbnail);
     const initial = (prompt.title || prompt.content || "?").slice(0, 1);
-    if (thumbSrc) {
-      const img = document.createElement("img");
-      img.src = thumbSrc;
-      img.alt = prompt.title || "";
-      img.loading = "lazy";
-      img.addEventListener("error", () => {
-        img.remove();
-        thumb.appendChild(buildInitialBadge(initial));
-      });
-      attachThumbHover(img, thumbSrc);
-      thumb.appendChild(img);
-    } else {
-      thumb.appendChild(buildInitialBadge(initial));
-    }
+    fillThumb(thumb, { src: thumbSrc, initial, alt: prompt.title || "" });
 
     const info = document.createElement("div");
     info.className = "pb-info";
@@ -399,20 +401,11 @@ export function createRenderer(ctx) {
     const group = state.groups.find((item) => item.id === section.groupId);
     const groupThumbSrc = resolveThumb(group?.thumbnail);
     const groupInitial = (section.title || "组").slice(0, 1);
-    if (groupThumbSrc) {
-      const img = document.createElement("img");
-      img.src = groupThumbSrc;
-      img.alt = section.title;
-      img.loading = "lazy";
-      img.addEventListener("error", () => {
-        img.remove();
-        groupThumb.appendChild(buildInitialBadge(groupInitial));
-      });
-      attachThumbHover(img, groupThumbSrc);
-      groupThumb.appendChild(img);
-    } else {
-      groupThumb.appendChild(buildInitialBadge(groupInitial));
-    }
+    fillThumb(groupThumb, {
+      src: groupThumbSrc,
+      initial: groupInitial,
+      alt: section.title,
+    });
 
     const name = document.createElement("span");
     name.className = "pb-group-name";
@@ -521,9 +514,7 @@ export function createRenderer(ctx) {
 
     const sections = new Map();
     for (const prompt of state.prompts) {
-      const key = prompt.group_id
-        ? `g${prompt.group_id}`
-        : `u:${prompt.category || DEFAULT_CATEGORY}`;
+      const key = sectionKeyOf(prompt);
       let section = sections.get(key);
       if (!section) {
         section = {

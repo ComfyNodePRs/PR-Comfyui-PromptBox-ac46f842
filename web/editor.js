@@ -109,20 +109,24 @@ export function createEditor(ctx) {
     renderEditingTags();
   }
 
-  // ---- 提示词编辑器 ----
-  function renderThumbPreview() {
-    els.thumbPreview.innerHTML = "";
-    if (!state.thumbUrl) {
-      els.thumbPreview.textContent = "无图";
+  function renderImagePreview(container, url, alt) {
+    container.innerHTML = "";
+    if (!url) {
+      container.textContent = "无图";
       return;
     }
     const img = document.createElement("img");
-    img.src = state.thumbUrl;
-    img.alt = "缩略图预览";
+    img.src = url;
+    img.alt = alt;
     img.addEventListener("error", () => {
-      els.thumbPreview.textContent = "失效";
+      container.textContent = "失效";
     });
-    els.thumbPreview.appendChild(img);
+    container.appendChild(img);
+  }
+
+  // ---- 提示词编辑器 ----
+  function renderThumbPreview() {
+    renderImagePreview(els.thumbPreview, state.thumbUrl, "缩略图预览");
   }
 
   function openEditor(prompt) {
@@ -196,20 +200,25 @@ export function createEditor(ctx) {
     }
   }
 
-  async function uploadThumbnail(file) {
+  async function uploadThumb(file, apply) {
     if (!file) return;
 
     ctx.setStatus("上传中…");
-
     try {
       const result = await uploadImage(file);
-      state.thumbUrl = result.url || "";
-      els.inputThumbUrl.value = state.thumbUrl;
-      renderThumbPreview();
+      apply(result.url || "");
       ctx.setStatus("");
     } catch (error) {
       ctx.setStatus(error.message);
     }
+  }
+
+  async function uploadThumbnail(file) {
+    await uploadThumb(file, (url) => {
+      state.thumbUrl = url;
+      els.inputThumbUrl.value = url;
+      renderThumbPreview();
+    });
   }
 
   async function removePrompt(prompt) {
@@ -228,18 +237,7 @@ export function createEditor(ctx) {
 
   // ---- 分组编辑器 ----
   function renderGroupThumbPreview() {
-    els.groupThumbPreview.innerHTML = "";
-    if (!state.groupThumbUrl) {
-      els.groupThumbPreview.textContent = "无图";
-      return;
-    }
-    const img = document.createElement("img");
-    img.src = state.groupThumbUrl;
-    img.alt = "分组缩略图预览";
-    img.addEventListener("error", () => {
-      els.groupThumbPreview.textContent = "失效";
-    });
-    els.groupThumbPreview.appendChild(img);
+    renderImagePreview(els.groupThumbPreview, state.groupThumbUrl, "分组缩略图预览");
   }
 
   function openGroupEditor(section) {
@@ -266,18 +264,23 @@ export function createEditor(ctx) {
   }
 
   async function uploadGroupThumbnail(file) {
-    if (!file) return;
-
-    ctx.setStatus("上传中…");
-
-    try {
-      const result = await uploadImage(file);
-      state.groupThumbUrl = result.url || "";
-      els.groupThumbUrl.value = state.groupThumbUrl;
+    await uploadThumb(file, (url) => {
+      state.groupThumbUrl = url;
+      els.groupThumbUrl.value = url;
       renderGroupThumbPreview();
-      ctx.setStatus("");
+    });
+  }
+
+  async function commitGroupEdit(action) {
+    els.groupSave.disabled = true;
+    try {
+      await action();
+      closeGroupEditor();
+      await ctx.loadAll();
     } catch (error) {
       ctx.setStatus(error.message);
+    } finally {
+      els.groupSave.disabled = false;
     }
   }
 
@@ -296,38 +299,20 @@ export function createEditor(ctx) {
           "合并"
         );
         if (!ok) return;
-
-        els.groupSave.disabled = true;
-        try {
-          await mergeGroup(groupId, targetId);
-          closeGroupEditor();
-          await ctx.loadAll();
-        } catch (error) {
-          ctx.setStatus(error.message);
-        } finally {
-          els.groupSave.disabled = false;
-        }
+        await commitGroupEdit(() => mergeGroup(groupId, targetId));
         return;
       }
     }
 
-    let name = els.groupNameInput.value.trim();
+    const name = els.groupNameInput.value.trim();
     if (!name) {
       ctx.setStatus("分组名称不能为空");
       return;
     }
     const category = els.groupCategoryInput.value.trim() || DEFAULT_CATEGORY;
-
-    els.groupSave.disabled = true;
-    try {
-      await updateGroup(groupId, { name, category, thumbnail: state.groupThumbUrl });
-      closeGroupEditor();
-      await ctx.loadAll();
-    } catch (error) {
-      ctx.setStatus(error.message);
-    } finally {
-      els.groupSave.disabled = false;
-    }
+    await commitGroupEdit(() =>
+      updateGroup(groupId, { name, category, thumbnail: state.groupThumbUrl })
+    );
   }
 
   async function removeGroup(section) {
@@ -516,25 +501,34 @@ export function createEditor(ctx) {
     showStatsMessage("");
   }
 
-  // ---- 事件绑定 ----
-  function bindEvents() {
-    attachSuggestions(els.inputCategory, () =>
-      state.categories.map((item) => item.category)
-    );
-    attachSuggestions(els.inputGroup, () => {
-      const typedCategory = els.inputCategory.value.trim();
-      const groups = typedCategory
-        ? state.groups.filter((group) => group.category === typedCategory)
-        : state.groups;
-      return groups.map((group) => ({
+  function categoryOptions() {
+    return state.categories.map((item) => item.category);
+  }
+
+  function groupSuggestionOptions(typedCategory, { excludeId = 0, onPick } = {}) {
+    const groups = typedCategory
+      ? state.groups.filter((group) => group.category === typedCategory)
+      : state.groups;
+    return groups
+      .filter((group) => group.id !== excludeId)
+      .map((group) => ({
         value: group.name,
         label: typedCategory ? group.name : `${group.category} / ${group.name}`,
-        onPick: () => {
+        onPick: onPick ? () => onPick(group) : undefined,
+      }));
+  }
+
+  // ---- 事件绑定 ----
+  function bindEvents() {
+    attachSuggestions(els.inputCategory, categoryOptions);
+    attachSuggestions(els.inputGroup, () =>
+      groupSuggestionOptions(els.inputCategory.value.trim(), {
+        onPick: (group) => {
           els.inputCategory.value = group.category;
           els.inputGroup.value = group.name;
         },
-      }));
-    });
+      })
+    );
     attachSuggestions(els.inputTags, () =>
       state.tags
         .filter((tag) => !tag.favorite)
@@ -639,27 +633,18 @@ export function createEditor(ctx) {
     });
 
     let groupNamePicked = false;
-    attachSuggestions(els.groupCategoryInput, () =>
-      state.categories.map((item) => item.category)
+    attachSuggestions(els.groupCategoryInput, categoryOptions);
+    attachSuggestions(els.groupNameInput, () =>
+      groupSuggestionOptions(els.groupCategoryInput.value.trim(), {
+        excludeId: state.editingGroupId,
+        onPick: (group) => {
+          state.mergeTargetId = group.id;
+          els.groupCategoryInput.value = group.category;
+          els.groupNameInput.value = group.name;
+          groupNamePicked = true;
+        },
+      })
     );
-    attachSuggestions(els.groupNameInput, () => {
-      const typedCategory = els.groupCategoryInput.value.trim();
-      const groups = typedCategory
-        ? state.groups.filter((group) => group.category === typedCategory)
-        : state.groups;
-      return groups
-        .filter((group) => group.id !== state.editingGroupId)
-        .map((group) => ({
-          value: group.name,
-          label: typedCategory ? group.name : `${group.category} / ${group.name}`,
-          onPick: () => {
-            state.mergeTargetId = group.id;
-            els.groupCategoryInput.value = group.category;
-            els.groupNameInput.value = group.name;
-            groupNamePicked = true;
-          },
-        }));
-    });
     [els.groupCategoryInput, els.groupNameInput].forEach((el) => {
       el.addEventListener("input", () => {
         if (groupNamePicked) {
