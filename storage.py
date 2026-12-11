@@ -674,8 +674,12 @@ def update_group(
     group_id: int,
     name: str | None = None,
     thumbnail: str | None = None,
+    category: str | None = None,
 ) -> tuple[str, dict | None]:
-    """更新分组名称或缩略图，返回 (状态, 分组)，状态为 ok / missing / duplicate。"""
+    """更新分组名称、缩略图或分类，返回 (状态, 分组)，状态为 ok / missing / duplicate。
+
+    分类变更时，组内提示词的分类会同步更新，保持一致。
+    """
     init_db()
 
     conn = _connect()
@@ -687,23 +691,75 @@ def update_group(
         if not row:
             return "missing", None
 
+        old_category = row["category"]
         new_name = row["name"] if name is None else name
         new_thumbnail = row["thumbnail"] if thumbnail is None else thumbnail
+        new_category = old_category if category is None else category
 
         try:
             conn.execute(
-                "UPDATE prompt_groups SET name = ?, thumbnail = ? WHERE id = ?",
-                (new_name, new_thumbnail, group_id),
+                "UPDATE prompt_groups SET name = ?, thumbnail = ?, category = ? WHERE id = ?",
+                (new_name, new_thumbnail, new_category, group_id),
             )
+            if new_category != old_category:
+                conn.execute(
+                    "UPDATE prompts SET category = ? WHERE group_id = ?",
+                    (new_category, group_id),
+                )
         except sqlite3.IntegrityError:
             return "duplicate", None
 
         conn.commit()
         return "ok", {
             "id": group_id,
-            "category": row["category"],
+            "category": new_category,
             "name": new_name,
             "thumbnail": new_thumbnail,
+        }
+    finally:
+        conn.close()
+
+
+def merge_group(source_id: int, target_id: int) -> tuple[str, dict | None]:
+    """将 source 分组合并到 target：提示词迁移到 target，删除 source。
+
+    返回 (状态, target 分组)，状态为 ok / missing / same。
+    若 target 没有缩略图而 source 有，则沿用 source 的缩略图。
+    """
+    init_db()
+
+    if source_id == target_id:
+        return "same", None
+
+    conn = _connect()
+    try:
+        source = conn.execute(
+            "SELECT id, category, name, thumbnail FROM prompt_groups WHERE id = ?",
+            (source_id,),
+        ).fetchone()
+        target = conn.execute(
+            "SELECT id, category, name, thumbnail FROM prompt_groups WHERE id = ?",
+            (target_id,),
+        ).fetchone()
+        if not source or not target:
+            return "missing", None
+
+        target_thumb = target["thumbnail"] or source["thumbnail"] or ""
+        conn.execute(
+            "UPDATE prompts SET group_id = ? WHERE group_id = ?",
+            (target_id, source_id),
+        )
+        conn.execute(
+            "UPDATE prompt_groups SET thumbnail = ? WHERE id = ?",
+            (target_thumb, target_id),
+        )
+        conn.execute("DELETE FROM prompt_groups WHERE id = ?", (source_id,))
+        conn.commit()
+        return "ok", {
+            "id": target_id,
+            "category": target["category"],
+            "name": target["name"],
+            "thumbnail": target_thumb,
         }
     finally:
         conn.close()

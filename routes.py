@@ -220,7 +220,8 @@ async def update_group(request: web.Request) -> web.Response:
 
     raw_name = data.get("name")
     raw_thumbnail = data.get("thumbnail")
-    if raw_name is None and raw_thumbnail is None:
+    raw_category = data.get("category")
+    if raw_name is None and raw_thumbnail is None and raw_category is None:
         return _error("没有需要更新的内容")
 
     name = None
@@ -233,11 +234,45 @@ async def update_group(request: web.Request) -> web.Response:
     if raw_thumbnail is not None:
         thumbnail = str(raw_thumbnail).strip()[:2048]
 
-    status, item = storage.update_group(group_id, name=name, thumbnail=thumbnail)
+    category = None
+    if raw_category is not None:
+        category = str(raw_category).strip()[:64]
+        if not category:
+            return _error("分类不能为空")
+
+    status, item = storage.update_group(
+        group_id, name=name, thumbnail=thumbnail, category=category
+    )
     if status == "missing":
         return _error("分组不存在", status=404)
     if status == "duplicate":
         return _error("该分类下已存在同名分组", status=409)
+
+    return web.json_response({"group": item})
+
+
+@routes.post("/prompt_box/groups/{group_id}/merge")
+async def merge_group(request: web.Request) -> web.Response:
+    try:
+        group_id = int(request.match_info["group_id"])
+    except (KeyError, ValueError):
+        return _error("无效的分组 ID")
+
+    try:
+        data = await request.json()
+    except Exception:
+        return _error("请求体必须是 JSON")
+
+    try:
+        target_id = int(data.get("target_id"))
+    except (TypeError, ValueError):
+        return _error("无效的目标分组 ID")
+
+    status, item = storage.merge_group(group_id, target_id)
+    if status == "missing":
+        return _error("分组不存在", status=404)
+    if status == "same":
+        return _error("不能合并到自身", status=400)
 
     return web.json_response({"group": item})
 

@@ -5,6 +5,7 @@ import {
   deleteGroup,
   deletePrompt,
   getStats,
+  mergeGroup,
   updateGroup,
   updatePrompt,
   uploadImage,
@@ -244,8 +245,10 @@ export function createEditor(ctx) {
   function openGroupEditor(section) {
     const group = state.groups.find((item) => item.id === section.groupId);
     state.editingGroupId = section.groupId;
+    state.mergeTargetId = null;
     state.groupThumbUrl = resolveThumb(group?.thumbnail);
-    els.groupNameInput.value = section.title;
+    els.groupCategoryInput.value = group?.category || section.category || "";
+    els.groupNameInput.value = group?.name || section.title;
     els.groupThumbUrl.value = state.groupThumbUrl;
     els.groupThumbFile.value = "";
     renderGroupThumbPreview();
@@ -257,6 +260,7 @@ export function createEditor(ctx) {
   function closeGroupEditor() {
     els.groupEditor.hidden = true;
     state.editingGroupId = null;
+    state.mergeTargetId = null;
     state.groupThumbUrl = "";
     ctx.setStatus("");
   }
@@ -278,18 +282,45 @@ export function createEditor(ctx) {
   }
 
   async function saveGroupEditor() {
-    const name = els.groupNameInput.value.trim();
+    const groupId = state.editingGroupId;
+    if (!groupId) return;
+
+    const targetId = state.mergeTargetId;
+    if (targetId && targetId !== groupId) {
+      const source = state.groups.find((item) => item.id === groupId);
+      const target = state.groups.find((item) => item.id === targetId);
+      if (target) {
+        const ok = await confirmDialog(
+          `确定将分组「${source?.name || ""}」合并到「${target.name}」？` +
+            "组内提示词会全部移到目标分组，原分组将被删除。",
+          "合并"
+        );
+        if (!ok) return;
+
+        els.groupSave.disabled = true;
+        try {
+          await mergeGroup(groupId, targetId);
+          closeGroupEditor();
+          await ctx.loadAll();
+        } catch (error) {
+          ctx.setStatus(error.message);
+        } finally {
+          els.groupSave.disabled = false;
+        }
+        return;
+      }
+    }
+
+    let name = els.groupNameInput.value.trim();
     if (!name) {
       ctx.setStatus("分组名称不能为空");
       return;
     }
-
-    const groupId = state.editingGroupId;
-    if (!groupId) return;
+    const category = els.groupCategoryInput.value.trim() || DEFAULT_CATEGORY;
 
     els.groupSave.disabled = true;
     try {
-      await updateGroup(groupId, { name, thumbnail: state.groupThumbUrl });
+      await updateGroup(groupId, { name, category, thumbnail: state.groupThumbUrl });
       closeGroupEditor();
       await ctx.loadAll();
     } catch (error) {
@@ -605,6 +636,38 @@ export function createEditor(ctx) {
       event.preventDefault();
       event.stopPropagation();
       uploadThumbnail(file);
+    });
+
+    let groupNamePicked = false;
+    attachSuggestions(els.groupCategoryInput, () =>
+      state.categories.map((item) => item.category)
+    );
+    attachSuggestions(els.groupNameInput, () => {
+      const typedCategory = els.groupCategoryInput.value.trim();
+      const groups = typedCategory
+        ? state.groups.filter((group) => group.category === typedCategory)
+        : state.groups;
+      return groups
+        .filter((group) => group.id !== state.editingGroupId)
+        .map((group) => ({
+          value: group.name,
+          label: typedCategory ? group.name : `${group.category} / ${group.name}`,
+          onPick: () => {
+            state.mergeTargetId = group.id;
+            els.groupCategoryInput.value = group.category;
+            els.groupNameInput.value = group.name;
+            groupNamePicked = true;
+          },
+        }));
+    });
+    [els.groupCategoryInput, els.groupNameInput].forEach((el) => {
+      el.addEventListener("input", () => {
+        if (groupNamePicked) {
+          groupNamePicked = false;
+          return;
+        }
+        state.mergeTargetId = null;
+      });
     });
 
     els.groupCancel.addEventListener("click", closeGroupEditor);

@@ -49,6 +49,7 @@ function setupNode(node) {
     thumbUrl: "",
     editingGroupId: null,
     groupThumbUrl: "",
+    mergeTargetId: null,
     editingTags: [],
     previewPrompt: null,
   };

@@ -88,6 +88,14 @@ export function deleteGroup(id) {
   return requestJson(`${API_BASE}/groups/${id}`, { method: "DELETE" });
 }
 
+export function mergeGroup(sourceId, targetId) {
+  return requestJson(`${API_BASE}/groups/${sourceId}/merge`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ target_id: targetId }),
+  });
+}
+
 export function uploadImage(file) {
   const form = new FormData();
   form.append("file", file);

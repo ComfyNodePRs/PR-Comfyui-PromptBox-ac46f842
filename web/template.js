@@ -98,10 +98,16 @@ export const PANEL_HTML = `
         </div>
       </div>
       <div class="pb-editor-body">
-      <label class="pb-field">
-        <span>分组名称</span>
-        <input class="pb-group-name-input" type="text" placeholder="分组名称" />
-      </label>
+      <div class="pb-field-row">
+        <label class="pb-field pb-field-inline">
+          <span>分类</span>
+          <input class="pb-group-category-input" type="text" placeholder="文生图 / 图片编辑" />
+        </label>
+        <label class="pb-field pb-field-inline">
+          <span>分组名称</span>
+          <input class="pb-group-name-input" type="text" placeholder="输入新名称，或选已有分组合并" />
+        </label>
+      </div>
       <label class="pb-field">
         <span>缩略图</span>
         <div class="pb-thumb-edit pb-group-thumb-edit" tabindex="0" title="点击缩略图区域后可按 Ctrl+V 粘贴剪贴板图片">
@@ -219,6 +225,7 @@ export function queryElements(root) {
     groupEditor: root.querySelector(".pb-group-editor"),
     groupMessage: root.querySelector(".pb-group-editor .pb-editor-message"),
     groupNameInput: root.querySelector(".pb-group-name-input"),
+    groupCategoryInput: root.querySelector(".pb-group-category-input"),
     groupThumbUrl: root.querySelector(".pb-group-thumb-url"),
     groupThumbFile: root.querySelector(".pb-group-thumb-file"),
     groupThumbEdit: root.querySelector(".pb-group-thumb-edit"),
