@@ -111,7 +111,7 @@ function setupNode(node) {
     fontSize: ["default", "md", "lg"].includes(savedFontSize)
       ? savedFontSize
       : "default",
-    thumbRatio: ["1:1", "4:3"].includes(savedThumbRatio)
+    thumbRatio: ["1:1", "4:3", "3:2"].includes(savedThumbRatio)
       ? savedThumbRatio
       : "1:1",
   };
