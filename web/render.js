@@ -15,6 +15,48 @@ export function createRenderer(ctx) {
 
   const sectionCache = new Map();
 
+  // Canvas 文本测量 + pb-root 变量缓存（不依赖 measureEl，不会被 body 上缺失的 CSS 变量坑）
+  const _canvas = document.createElement("canvas");
+  const _mctx = _canvas.getContext("2d");
+
+  let _fontScale = 1;
+  let _thumbW = 100;
+  let _actionsWidth = 80;
+  let _cachedInfoWidth = -1;
+
+  function refreshMetrics() {
+    const root = els.list.closest(".pb-root") || document.querySelector(".pb-root");
+    if (!root) return;
+    const cs = getComputedStyle(root);
+    _fontScale = parseFloat(cs.getPropertyValue("--pb-font-scale")) || 1;
+    const tw = cs.getPropertyValue("--pb-thumb-w");
+    _thumbW = parseInt(tw, 10) || 100;
+    _cachedInfoWidth = -1; // 下次再算
+  }
+
+  function textWidth(text, fontSize = 12) {
+    _mctx.font = `${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    return _mctx.measureText(String(text)).width;
+  }
+
+  function chipWidth(name) {
+    // .pb-chip padding: 1px 6px → 左右各 6px = +12
+    return textWidth(name, 12 * _fontScale) + 12;
+  }
+
+  function getInfoWidth() {
+    refreshMetrics();
+    const sampleCard = els.list.querySelector(".pb-card");
+    if (sampleCard) {
+      const info = sampleCard.querySelector(".pb-info");
+      if (info && info.clientWidth > 0) return info.clientWidth;
+    }
+    // 没已渲染 card 时估算：pb-root padding 10*2 + card padding 6*2 + thumb + grid gap(8+12) + actions 80
+    const listW = els.list.clientWidth || 600;
+    const thumb = _thumbW;
+    return listW - 12 - (listW >= 600 ? 80 : 60) - thumb;
+  }
+
   const hoverPreview = document.createElement("div");
   hoverPreview.className = "pb-hover-preview";
   hoverPreview.hidden = true;
@@ -402,15 +444,63 @@ export function createRenderer(ctx) {
     if (tags.length) {
       const tagRow = document.createElement("div");
       tagRow.className = "pb-card-tags";
-      for (const tag of tags.slice(0, 3)) {
+
+      refreshMetrics();
+      const infoW = getInfoWidth();
+      const GAP = 4;
+
+      // 先算：不放 plus 的情况下，所有 chip 能不能一行放下
+      let totalAll = 0;
+      for (const tag of tags) {
+        totalAll += chipWidth(tag);
+      }
+      totalAll += (tags.length - 1) * GAP; // N 个 chip 有 (N-1) 个 gap
+
+      let shown = tags;
+      let plusHidden = null;
+
+      if (totalAll > infoW) {
+        // 必须截断。先保守用 "+88" 预留空间算 shownCount
+        const plusMaxW = chipWidth("+88");
+        let shownCount = 0;
+        let sumW = 0;
+        for (const tag of tags) {
+          const w = chipWidth(tag);
+          const nextCount = shownCount + 1;
+          // 占位 = ΣchipW + nextCount*gap(chip间) + gap(chip-plus) + plusW
+          const need = sumW + w + nextCount * GAP + plusMaxW;
+          if (need > infoW) break;
+          sumW += w;
+          shownCount = nextCount;
+        }
+
+        // 真实 "+N" 可能比 "+88" 窄，再试能不能多塞一个
+        const hiddenN = tags.length - shownCount;
+        const realPlusW = chipWidth(`+${hiddenN}`);
+        if (realPlusW < plusMaxW) {
+          for (let i = shownCount; i < tags.length; i++) {
+            const w = chipWidth(tags[i]);
+            const nextCount = shownCount + 1;
+            const need = sumW + w + nextCount * GAP + realPlusW;
+            if (need > infoW) break;
+            sumW += w;
+            shownCount = nextCount;
+          }
+        }
+
+        shown = tags.slice(0, shownCount);
+        plusHidden = tags.slice(shownCount);
+      }
+
+      for (const tag of shown) {
         tagRow.appendChild(buildTagChip(tag));
       }
-      if (tags.length > 3) {
-        const more = document.createElement("span");
-        more.className = "pb-chip pb-chip-more";
-        more.textContent = `+${tags.length - 3}`;
-        more.title = tags.slice(3).join("、");
-        tagRow.appendChild(more);
+      if (plusHidden) {
+        const plusChip = document.createElement("span");
+        plusChip.className = "pb-chip pb-chip-more";
+        plusChip.textContent = `+${plusHidden.length}`;
+        plusChip.title = plusHidden.join("、");
+        tagRow.appendChild(plusChip);
       }
       info.appendChild(tagRow);
     }

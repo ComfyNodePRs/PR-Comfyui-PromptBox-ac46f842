@@ -1111,9 +1111,16 @@
 
 .pb-card-tags {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
   margin-top: 4px;
+  overflow: hidden;
+  align-items: center;
+}
+
+.pb-card-tags .pb-chip {
+  flex-shrink: 0;
+  max-width: none;
 }
 
 .pb-tag-edit {
