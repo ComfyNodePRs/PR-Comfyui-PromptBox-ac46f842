@@ -1,7 +1,9 @@
 // 面板静态结构
 export const PANEL_HTML = `
     <div class="pb-toolbar">
-      <input class="pb-search" type="search" placeholder="搜索标题或内容…" />
+      <div class="pb-search-box">
+        <input class="pb-search" type="search" placeholder="搜索标题或内容…" />
+      </div>
       <div class="pb-group-filter pb-filter">
         <button class="pb-filter-btn pb-group-filter-btn" type="button">
           <span class="pb-group-filter-label">全部分组</span>

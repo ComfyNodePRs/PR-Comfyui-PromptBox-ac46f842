@@ -332,6 +332,23 @@ function setupNode(node) {
     }, 250);
   });
 
+  // 聚焦时展开搜索框，右边缘刚好对齐排序按钮（随字号与节点宽度自适应）
+  function expandSearch() {
+    const box = els.search.parentElement;
+    const rootRect = root.getBoundingClientRect();
+    const scale = root.offsetWidth ? rootRect.width / root.offsetWidth : 1;
+    if (!scale) return;
+    const boxRect = box.getBoundingClientRect();
+    const sortRect = els.sortBtn.getBoundingClientRect();
+    const width = (sortRect.right - boxRect.left) / scale;
+    els.search.style.width = `${Math.max(width, box.offsetWidth)}px`;
+  }
+
+  els.search.addEventListener("focus", expandSearch);
+  els.search.addEventListener("blur", () => {
+    els.search.style.width = "";
+  });
+
   function closeFilterMenus(except = null) {
     for (const menu of [els.groupFilterMenu, els.tagMenu, els.sortMenu]) {
       if (menu !== except) menu.hidden = true;
@@ -461,7 +478,7 @@ function setupNode(node) {
     return originalOnRemoved?.apply(this, arguments);
   };
 
-  const MIN_WIDTH = 640;
+  const MIN_WIDTH = 600;
 
   if (!node.size || node.size[0] < MIN_WIDTH) {
     node.setSize([MIN_WIDTH, 560]);
