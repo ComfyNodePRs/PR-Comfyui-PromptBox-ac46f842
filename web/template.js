@@ -32,7 +32,7 @@ export const PANEL_HTML = `
         </button>
         <div class="pb-filter-menu pb-sort-menu" hidden></div>
       </div>
-      <button class="pb-btn pb-stats-open" type="button">统计</button>
+      <button class="pb-btn pb-stats-open" type="button">设置</button>
       <button class="pb-btn pb-primary pb-add" type="button">+ 新增</button>
     </div>
     <div class="pb-status"></div>
@@ -120,14 +120,21 @@ export const PANEL_HTML = `
     </div>
     <div class="pb-editor pb-stats" hidden>
       <div class="pb-editor-head">
-        <span class="pb-editor-title">统计信息</span>
+        <span class="pb-editor-title pb-stats-title">设置</span>
         <div class="pb-editor-head-actions">
           <span class="pb-stats-message"></span>
           <button class="pb-btn pb-stats-clean" type="button">数据清理</button>
           <button class="pb-btn pb-stats-close" type="button">关闭</button>
         </div>
       </div>
-      <div class="pb-stats-body">
+      <div class="pb-tabs">
+        <button class="pb-tab pb-tab-settings pb-tab-active" type="button">设置</button>
+        <button class="pb-tab pb-tab-stats" type="button">统计</button>
+      </div>
+      <div class="pb-settings-body pb-tab-panel">
+        <div class="pb-settings-empty">暂无设置项</div>
+      </div>
+      <div class="pb-stats-body pb-tab-panel" hidden>
         <div class="pb-stat-grid">
           <div class="pb-stat"><span class="pb-stat-label">提示词</span><span class="pb-stat-value pb-stat-prompts">-</span></div>
           <div class="pb-stat"><span class="pb-stat-label">分类</span><span class="pb-stat-value pb-stat-categories">-</span></div>
@@ -234,6 +241,11 @@ export function queryElements(root) {
     groupCancel: root.querySelector(".pb-group-cancel"),
     stats: root.querySelector(".pb-stats"),
     statsClose: root.querySelector(".pb-stats-close"),
+    statsTitle: root.querySelector(".pb-stats-title"),
+    tabSettings: root.querySelector(".pb-tab-settings"),
+    tabStats: root.querySelector(".pb-tab-stats"),
+    settingsBody: root.querySelector(".pb-settings-body"),
+    statsBody: root.querySelector(".pb-stats-body"),
     confirm: root.querySelector(".pb-confirm"),
     confirmMessage: root.querySelector(".pb-confirm-message"),
     confirmOk: root.querySelector(".pb-confirm-ok"),
