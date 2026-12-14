@@ -13,6 +13,7 @@ from PIL import Image, ImageOps
 from server import PromptServer
 
 from . import storage
+from .prompt_extract import extract_prompt
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 TARGET_SHORT_SIDE = 512
@@ -331,6 +332,9 @@ async def upload_thumbnail(request: web.Request) -> web.Response:
     if len(raw) > MAX_UPLOAD_BYTES:
         return _error("图片不能超过 10MB", status=413)
 
+    # 压缩会丢弃内嵌元数据，先从原始字节解析提示词（ComfyUI workflow / A1111 parameters）
+    embedded = await asyncio.to_thread(extract_prompt, raw)
+
     try:
         raw = await asyncio.to_thread(_compress_image, raw, ext)
     except Exception:
@@ -340,7 +344,9 @@ async def upload_thumbnail(request: web.Request) -> web.Response:
     target = os.path.join(storage.get_thumbnail_dir(), name)
     await asyncio.to_thread(_write_bytes, target, raw)
 
-    return web.json_response({"url": f"/prompt_box/thumbnail/{name}"})
+    return web.json_response(
+        {"url": f"/prompt_box/thumbnail/{name}", "prompt": embedded}
+    )
 
 
 @routes.get("/prompt_box/thumbnail/{filename}")

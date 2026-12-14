@@ -81,8 +81,8 @@ export const PANEL_HTML = `
         <textarea class="pb-input-content pb-input-negative" rows="2" placeholder="填写负向提示词…"></textarea>
       </label>
       <label class="pb-field">
-        <span>缩略图</span>
-        <div class="pb-thumb-edit" tabindex="0" title="点击缩略图区域后可按 Ctrl+V 粘贴剪贴板图片">
+        <span>缩略图（支持从图片中解析内嵌提示词）</span>
+        <div class="pb-thumb-edit" tabindex="0" title="点击缩略图区域后可按 Ctrl+V 粘贴剪贴板图片；图片含内嵌提示词时自动回填正/负向">
           <div class="pb-thumb-preview"></div>
           <input class="pb-input-thumb-url" type="text" placeholder="图片 URL，或选择下方文件上传" />
         </div>

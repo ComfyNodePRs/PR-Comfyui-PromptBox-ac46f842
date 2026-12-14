@@ -206,18 +206,48 @@ export function createEditor(ctx) {
     ctx.setStatus("上传中…");
     try {
       const result = await uploadImage(file);
-      apply(result.url || "");
-      ctx.setStatus("");
+      // apply 返回 true 表示它已自行处理状态提示（如回填了内嵌提示词）
+      const handled = await apply(result.url || "", result);
+      if (!handled) ctx.setStatus("");
     } catch (error) {
       ctx.setStatus(error.message);
     }
   }
 
+  // 图片含内嵌提示词时回填正/负向内容；字段已有不同内容时先确认，避免静默覆盖
+  async function applyEmbeddedPrompt(embedded) {
+    if (!embedded) return false;
+    const content = String(embedded.content || "").trim();
+    const negative = String(embedded.negative_content || "").trim();
+    if (!content && !negative) return false;
+
+    const currentPositive = els.inputPositive.value.trim();
+    const currentNegative = els.inputNegative.value.trim();
+    const conflicts =
+      (currentPositive && currentPositive !== content) ||
+      (currentNegative && currentNegative !== negative);
+    if (conflicts) {
+      const ok = await confirmDialog(
+        "图片中检测到内嵌提示词，是否覆盖当前正向/负向内容？",
+        "覆盖"
+      );
+      if (!ok) {
+        ctx.setStatus("");
+        return true;
+      }
+    }
+    els.inputPositive.value = content;
+    els.inputNegative.value = negative;
+    ctx.setStatus("已从图片读取内嵌提示词", true);
+    return true;
+  }
+
   async function uploadThumbnail(file) {
-    await uploadThumb(file, (url) => {
+    await uploadThumb(file, async (url, result) => {
       state.thumbUrl = url;
       els.inputThumbUrl.value = url;
       renderThumbPreview();
+      return applyEmbeddedPrompt(result?.prompt);
     });
   }
 
