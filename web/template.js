@@ -2,12 +2,12 @@
 export const PANEL_HTML = `
     <div class="pb-toolbar">
       <input class="pb-search" type="search" placeholder="搜索标题或内容…" />
-      <div class="pb-category-filter pb-filter">
-        <button class="pb-filter-btn pb-category-btn" type="button">
-          <span class="pb-filter-label">全部分类</span>
+      <div class="pb-group-filter pb-filter">
+        <button class="pb-filter-btn pb-group-filter-btn" type="button">
+          <span class="pb-group-filter-label">全部分组</span>
           <span class="pb-filter-arrow">▾</span>
         </button>
-        <div class="pb-filter-menu" hidden></div>
+        <div class="pb-filter-menu pb-group-filter-menu" hidden></div>
       </div>
       <div class="pb-tag-filter pb-filter">
         <button class="pb-filter-btn pb-tag-btn" type="button">
@@ -220,9 +220,9 @@ export const PANEL_HTML = `
 export function queryElements(root) {
   return {
     search: root.querySelector(".pb-search"),
-    categoryBtn: root.querySelector(".pb-category-btn"),
-    categoryLabel: root.querySelector(".pb-filter-label"),
-    categoryMenu: root.querySelector(".pb-filter-menu"),
+    groupFilterBtn: root.querySelector(".pb-group-filter-btn"),
+    groupFilterLabel: root.querySelector(".pb-group-filter-label"),
+    groupFilterMenu: root.querySelector(".pb-group-filter-menu"),
     tagBtn: root.querySelector(".pb-tag-btn"),
     tagLabel: root.querySelector(".pb-tag-filter-label"),
     tagMenu: root.querySelector(".pb-tag-menu"),

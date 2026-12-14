@@ -399,6 +399,7 @@ def list_prompts(
     keyword: str | None = None,
     tags: list[str] | None = None,
     sort: str | None = None,
+    group_id: int | None = None,
 ) -> list[dict]:
     init_db()
 
@@ -412,6 +413,10 @@ def list_prompts(
     if category:
         sql += " AND p.category = ?"
         params.append(category)
+
+    if group_id:
+        sql += " AND p.group_id = ?"
+        params.append(group_id)
 
     if keyword:
         sql += " AND (p.title LIKE ? OR p.content LIKE ?)"

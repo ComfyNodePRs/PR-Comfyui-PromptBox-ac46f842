@@ -36,6 +36,7 @@ function setupNode(node) {
   const state = {
     keyword: "",
     category: "",
+    groupFilter: 0,
     sort: SORT_OPTIONS.some((option) => option.value === savedSort)
       ? savedSort
       : "updated_desc",
@@ -133,6 +134,7 @@ function setupNode(node) {
             category: state.category,
             tags: state.selectedTags,
             sort: state.sort,
+            groupId: state.groupFilter,
           }),
           getCategories(),
           getGroups(),
@@ -149,7 +151,7 @@ function setupNode(node) {
       return;
     }
 
-    ctx.renderCategories();
+    ctx.renderGroupFilter();
     ctx.renderTagFilter();
     ctx.renderList();
     ctx.expandSelectedSection();
@@ -330,13 +332,13 @@ function setupNode(node) {
   });
 
   function closeFilterMenus(except = null) {
-    for (const menu of [els.categoryMenu, els.tagMenu, els.sortMenu]) {
+    for (const menu of [els.groupFilterMenu, els.tagMenu, els.sortMenu]) {
       if (menu !== except) menu.hidden = true;
     }
   }
 
   const FILTERS = [
-    [els.categoryBtn, els.categoryMenu],
+    [els.groupFilterBtn, els.groupFilterMenu],
     [els.tagBtn, els.tagMenu],
     [els.sortBtn, els.sortMenu],
   ];

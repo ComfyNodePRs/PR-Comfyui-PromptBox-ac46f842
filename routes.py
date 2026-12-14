@@ -87,9 +87,14 @@ async def list_prompts(request: web.Request) -> web.Response:
     raw_tags = request.query.get("tags") or ""
     tags = [tag.strip() for tag in raw_tags.split(",") if tag.strip()]
     sort = request.query.get("sort") or None
+    raw_group_id = request.query.get("group_id") or ""
+    try:
+        group_id = int(raw_group_id) or None
+    except (TypeError, ValueError):
+        group_id = None
 
     items = storage.list_prompts(
-        category=category, keyword=keyword, tags=tags, sort=sort
+        category=category, keyword=keyword, tags=tags, sort=sort, group_id=group_id
     )
     return web.json_response({"prompts": items})
 

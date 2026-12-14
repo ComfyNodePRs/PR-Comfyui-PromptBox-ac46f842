@@ -102,9 +102,9 @@
   min-width: 0;
 }
 
-.pb-category-filter {
+.pb-group-filter {
   flex: 0 0 auto;
-  width: 86px;
+  width: 150px;
   position: relative;
 }
 
@@ -129,7 +129,7 @@
   background: var(--pb-menu-hover-bg);
 }
 
-.pb-filter-label,
+.pb-group-filter-label,
 .pb-tag-filter-label {
   min-width: 0;
   overflow: hidden;

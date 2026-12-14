@@ -30,12 +30,13 @@ function jsonRequest(url, method, payload) {
   });
 }
 
-export function listPrompts({ keyword, category, tags, sort }) {
+export function listPrompts({ keyword, category, tags, sort, groupId }) {
   const params = new URLSearchParams();
   if (keyword) params.set("keyword", keyword);
   if (category) params.set("category", category);
   if (tags?.length) params.set("tags", tags.join(","));
   if (sort) params.set("sort", sort);
+  if (groupId) params.set("group_id", String(groupId));
   const query = params.toString();
   return requestJson(`${API_BASE}/prompts${query ? `?${query}` : ""}`);
 }

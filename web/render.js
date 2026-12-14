@@ -128,20 +128,71 @@ export function createRenderer(ctx) {
     }
   }
 
-  function renderCategories() {
-    const current = state.category || "";
-    els.categoryLabel.textContent = current || "全部分类";
+  function renderGroupFilter() {
+    const groupId = Number(state.groupFilter) || 0;
+    const selectedGroup = state.groups.find((group) => group.id === groupId);
+    // 原分组已被删除/合并时自动回到全部分组
+    if (groupId && !selectedGroup) {
+      state.groupFilter = 0;
+      ctx.loadAll();
+      return;
+    }
 
-    const options = [
-      { value: "", text: "全部分类" },
-      ...state.categories.map((item) => ({
-        value: item.category,
-        text: `${item.category} (${item.count})`,
-      })),
-    ];
+    // 按分类归组，分类顺序跟随后端分类列表，其余分类排在最后
+    const groupsByCategory = new Map();
+    for (const group of state.groups) {
+      if (!groupsByCategory.has(group.category)) {
+        groupsByCategory.set(group.category, []);
+      }
+      groupsByCategory.get(group.category).push(group);
+    }
+    const categoryOrder = state.categories.map((item) => item.category);
+    for (const category of groupsByCategory.keys()) {
+      if (!categoryOrder.includes(category)) categoryOrder.push(category);
+    }
 
-    renderFilterMenu(els.categoryMenu, options, current, (option) => {
-      state.category = option.value;
+    const options = [{ value: "all", text: "全部分组" }];
+    for (const category of categoryOrder) {
+      options.push({ value: `c:${category}`, text: `${category} / 全部` });
+      for (const group of groupsByCategory.get(category) || []) {
+        options.push({
+          value: `g:${group.id}`,
+          text: `${category} / ${group.name} (${group.count})`,
+        });
+      }
+    }
+
+    // 仅按分类筛选时，分类已不存在则回到全部
+    if (state.category && !categoryOrder.includes(state.category)) {
+      state.category = "";
+      ctx.loadAll();
+      return;
+    }
+
+    const current = selectedGroup
+      ? `g:${selectedGroup.id}`
+      : state.category
+        ? `c:${state.category}`
+        : "all";
+    const active =
+      options.find((option) => option.value === current) || options[0];
+    els.groupFilterLabel.textContent = active.text;
+
+    renderFilterMenu(els.groupFilterMenu, options, current, (option) => {
+      const value = String(option.value);
+      if (value.startsWith("c:")) {
+        state.category = value.slice(2);
+        state.groupFilter = 0;
+      } else if (value.startsWith("g:")) {
+        const group = state.groups.find(
+          (item) => item.id === Number(value.slice(2))
+        );
+        state.groupFilter = group ? group.id : 0;
+        state.category = group ? group.category : "";
+      } else {
+        state.category = "";
+        state.groupFilter = 0;
+      }
       ctx.loadAll();
     });
   }
@@ -569,7 +620,7 @@ export function createRenderer(ctx) {
     applyDefaultCollapse,
     expandSelectedSection,
     updateSelectionUI,
-    renderCategories,
+    renderGroupFilter,
     renderTagFilter,
     renderSort,
     renderList,
