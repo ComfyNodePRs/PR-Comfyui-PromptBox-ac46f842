@@ -386,25 +386,54 @@ function setupNode(node) {
   let searchExpandPending = false;
   // 自己跟踪焦点状态，不用 document.activeElement（Shadow DOM 下拿到的是宿主元素）
   let searchFocused = false;
+  // 收起动画进行中若重新聚焦，用 token 作废挂起的收尾，避免展开态被误摘除
+  let searchCollapseToken = 0;
 
   // 展开搜索框，右边缘刚好对齐排序按钮（随字号与节点宽度自适应）；
-  // 展开态由 pb-expanded 类驱动，便于在点击过程中推迟展开
+  // 展开态由 pb-expanded 类驱动，宽度从当前像素值平滑过渡到目标值
   function expandSearch() {
+    searchCollapseToken += 1;
     const box = els.search.parentElement;
+    const input = els.search;
+    // 过渡起点：当前实际宽度（收起宽，或收起动画进行到一半的中间值）
+    const from = input.offsetWidth || box.offsetWidth;
     box.classList.add("pb-expanded");
     const rootRect = root.getBoundingClientRect();
-    const scale = root.offsetWidth ? rootRect.width / root.offsetWidth : 1;
+    const scale = root.offsetWidth ? rootRect.width / root.offsetWidth : 0;
     if (!scale) return;
     const boxRect = box.getBoundingClientRect();
     const sortRect = els.sortBtn.getBoundingClientRect();
-    const width = (sortRect.right - boxRect.left) / scale;
-    els.search.style.width = `${Math.max(width, box.offsetWidth)}px`;
+    const target = Math.max((sortRect.right - boxRect.left) / scale, box.offsetWidth);
+    if (Math.abs(target - from) < 1) {
+      input.style.width = `${target}px`;
+      return;
+    }
+    // 先固定到当前像素宽，强制 reflow 后再设目标宽，让 transition 接管中间过程
+    input.style.width = `${from}px`;
+    void input.offsetWidth;
+    input.style.width = `${target}px`;
   }
 
   function collapseSearch() {
     searchExpandPending = false;
-    els.search.parentElement.classList.remove("pb-expanded");
-    els.search.style.width = "";
+    const box = els.search.parentElement;
+    const input = els.search;
+    if (!box.classList.contains("pb-expanded")) return;
+    const token = ++searchCollapseToken;
+    // 先过渡到收起槽位的像素宽；结束后再摘除展开态，交还 CSS 的 100% 宽度
+    input.style.width = `${box.offsetWidth}px`;
+    const finish = () => {
+      input.removeEventListener("transitionend", onEnd);
+      if (token !== searchCollapseToken) return;
+      box.classList.remove("pb-expanded");
+      input.style.width = "";
+    };
+    const onEnd = (event) => {
+      if (event.propertyName === "width") finish();
+    };
+    input.addEventListener("transitionend", onEnd);
+    // 宽度没变化时不会触发 transitionend，用超时兜底
+    window.setTimeout(finish, 260);
   }
 
   els.search.addEventListener("pointerdown", () => {

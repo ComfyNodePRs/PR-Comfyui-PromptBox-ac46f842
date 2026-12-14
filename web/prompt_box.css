@@ -110,21 +110,23 @@
   position: relative;
 }
 
-.pb-search-box:focus-within {
+.pb-search-box:focus-within,
+.pb-search-box.pb-expanded {
   z-index: 50;
 }
 
 .pb-search-box .pb-search {
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
-}
-
-.pb-search-box.pb-expanded .pb-search {
   position: absolute;
   left: 0;
   top: 0;
   height: 100%;
+  width: 100%;
+  min-width: 0;
+  /* 展开/收起时宽度与阴影平滑过渡；JS 两端都写像素值，保证插值生效 */
+  transition: width 0.18s ease-out, box-shadow 0.18s ease-out;
+}
+
+.pb-search-box.pb-expanded .pb-search {
   width: calc(320px * var(--pb-font-scale));
   max-width: 90vw;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
