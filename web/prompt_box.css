@@ -39,8 +39,8 @@
   --pb-menu-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   --pb-dialog-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
   --pb-font-scale: 1;
-  --pb-thumb-w: 88px;
-  --pb-thumb-h: 88px;
+  --pb-thumb-w: 100px;
+  --pb-thumb-h: 100px;
   --comfy-widget-min-height: 380px;
   --comfy-widget-height: 100%;
 
@@ -79,7 +79,7 @@
 
 /* 列表卡片缩略图比例：4:3 竖屏，宽度不变、仅加高（不影响分组缩略图） */
 .pb-root.pb-thumb-43 {
-  --pb-thumb-h: 117px;
+  --pb-thumb-h: 133px;
 }
 
 /* Nodes 2.0（Vue 节点）：高度跟随节点，同时限制最小高度，避免被列表内容撑高 */
@@ -321,9 +321,13 @@
 
 .pb-card {
   display: grid;
-  grid-template-columns: 88px 1fr auto;
-  gap: 12px;
-  padding: 12px;
+  grid-template-columns: var(--pb-thumb-w) 1fr auto;
+  grid-template-areas:
+    "title title title"
+    "thumb info actions";
+  gap: 8px 12px;
+  /* 顶部留白 7px + 1px 边框 = 8px，与标题行下方 8px 行距一致 */
+  padding: 7px 6px 6px;
   background: var(--pb-card);
   border: 1px solid transparent;
   border-radius: 8px;
@@ -358,6 +362,7 @@
 }
 
 .pb-thumb {
+  grid-area: thumb;
   width: var(--pb-thumb-w);
   height: var(--pb-thumb-h);
   align-self: center;
@@ -395,6 +400,7 @@
 }
 
 .pb-info {
+  grid-area: info;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -402,6 +408,7 @@
 }
 
 .pb-card-title-row {
+  grid-area: title;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -451,6 +458,7 @@
 }
 
 .pb-card-actions {
+  grid-area: actions;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -543,7 +551,7 @@
   flex: 0 0 auto;
   width: 48px;
   height: 48px;
-  border-radius: 4px;
+  border-radius: 6px;
   overflow: hidden;
   background: transparent;
   display: flex;

@@ -336,7 +336,7 @@ export function createRenderer(ctx) {
     content.className = "pb-card-content";
     content.textContent = prompt.content || "";
 
-    info.append(titleRow, content);
+    info.append(content);
 
     const negativeContent = String(prompt.negative_content || "").trim();
     if (negativeContent) {
@@ -376,7 +376,7 @@ export function createRenderer(ctx) {
       makeButton("删除", "pb-danger", () => ctx.removePrompt(prompt))
     );
 
-    card.append(thumb, info, actions);
+    card.append(titleRow, thumb, info, actions);
     card.dataset.signature = promptSignature(prompt);
     return card;
   }
