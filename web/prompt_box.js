@@ -287,9 +287,23 @@ function setupNode(node) {
   }
 
   function syncVueOffset() {
-    if (!root.classList.contains("pb-vue-node")) return;
+    if (!root.classList.contains("pb-vue-node")) {
+      root.style.removeProperty("--pb-node-h");
+      return;
+    }
 
     const nodeEl = root.closest("[data-node-id]");
+
+    // 首帧 ComfyUI 尚未提供 --node-height，先用节点实际高度兜底，避免面板先按最小高度绘制露出灰块
+    const comfyHeight = nodeEl
+      ? getComputedStyle(nodeEl).getPropertyValue("--node-height").trim()
+      : "";
+    if (comfyHeight) {
+      root.style.removeProperty("--pb-node-h");
+    } else if (node.size?.[1]) {
+      root.style.setProperty("--pb-node-h", `${node.size[1]}px`);
+    }
+
     if (!nodeEl) return;
 
     const nodeRect = nodeEl.getBoundingClientRect();
@@ -381,7 +395,8 @@ function setupNode(node) {
     hideOnZoom: false,
     getMinHeight: () => 380,
     getMaxHeight: () => 100000,
-    getHeight: () => Math.max(380, (node.size?.[1] ?? 560) - 96),
+    // 节点尺寸未知时先按最小高度绘制，避免刷新恢复工作流时先撑高再缩回
+    getHeight: () => Math.max(380, (node.size?.[1] ?? 0) - 96),
   });
 
   // 鼠标位于节点范围内时拦截滚轮，避免触发 ComfyUI 画布缩放，同时保留内部列表滚动
@@ -421,6 +436,14 @@ function setupNode(node) {
   syncPanelLayout();
   syncTheme();
   syncVueOffset();
+  // 控件挂载后标题栏高度才可测量，启动阶段逐帧校正，把首帧尺寸偏差压缩到 1~2 帧
+  let vueSyncFrames = 0;
+  function vueSyncBurst() {
+    syncVueOffset();
+    vueSyncFrames += 1;
+    if (vueSyncFrames < 90) window.requestAnimationFrame(vueSyncBurst);
+  }
+  window.requestAnimationFrame(vueSyncBurst);
   const layoutTimer = window.setInterval(() => {
     syncPanelLayout();
     syncDisabledState();
@@ -464,6 +487,7 @@ function setupNode(node) {
     ctx.updateSelectionUI();
     syncDisabledState();
     syncPanelLayout();
+    syncVueOffset();
     return result;
   };
 

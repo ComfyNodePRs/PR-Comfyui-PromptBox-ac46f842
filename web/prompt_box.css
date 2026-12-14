@@ -84,8 +84,9 @@
 
 /* Nodes 2.0（Vue 节点）：高度跟随节点，同时限制最小高度，避免被列表内容撑高 */
 .pb-root.pb-vue-node {
-  height: calc(var(--node-height, 500px) - var(--pb-vue-offset, 120px));
-  max-height: calc(var(--node-height, 500px) - var(--pb-vue-offset, 120px));
+  --pb-node-h: var(--node-height, calc(380px + var(--pb-vue-offset, 82px)));
+  height: calc(var(--pb-node-h) - var(--pb-vue-offset, 82px));
+  max-height: calc(var(--pb-node-h) - var(--pb-vue-offset, 82px));
   min-height: 380px;
 }
 
