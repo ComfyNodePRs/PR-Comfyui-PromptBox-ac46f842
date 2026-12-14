@@ -9,6 +9,7 @@ import { createEditor } from "./editor.js";
 import { createRenderer } from "./render.js";
 import { PANEL_HTML, queryElements } from "./template.js";
 import {
+  FONT_SIZE_KEY,
   SORT_KEY,
   SORT_OPTIONS,
   ensureStyles,
@@ -28,6 +29,7 @@ function setupNode(node) {
   hideWidget(negativeTextWidget);
 
   const savedSort = window.localStorage.getItem(SORT_KEY);
+  const savedFontSize = window.localStorage.getItem(FONT_SIZE_KEY) || "default";
 
   const state = {
     keyword: "",
@@ -51,6 +53,9 @@ function setupNode(node) {
     mergeTargetId: null,
     editingTags: [],
     previewPrompt: null,
+    fontSize: ["default", "md", "lg"].includes(savedFontSize)
+      ? savedFontSize
+      : "default",
   };
 
   const root = document.createElement("div");
@@ -59,11 +64,27 @@ function setupNode(node) {
 
   const els = queryElements(root);
 
+  function applyFontSize(value) {
+    const size = ["default", "md", "lg"].includes(value) ? value : "default";
+    state.fontSize = size;
+    root.classList.toggle("pb-font-md", size === "md");
+    root.classList.toggle("pb-font-lg", size === "lg");
+    window.localStorage.setItem(FONT_SIZE_KEY, size);
+  }
+
+  applyFontSize(state.fontSize);
+
   const ctx = { state, els, root };
   const renderer = createRenderer(ctx);
   const editor = createEditor(ctx);
   Object.assign(ctx, renderer, editor);
-  Object.assign(ctx, { setStatus, applySelection, loadAll, locateSelected });
+  Object.assign(ctx, {
+    setStatus,
+    applySelection,
+    loadAll,
+    locateSelected,
+    applyFontSize,
+  });
 
   function setStatus(message, ok = false) {
     els.status.textContent = message || "";

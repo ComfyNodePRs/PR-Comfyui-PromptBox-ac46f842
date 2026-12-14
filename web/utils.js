@@ -10,6 +10,14 @@ export const SORT_OPTIONS = [
 
 export const SORT_KEY = "promptbox_sort";
 
+export const FONT_SIZE_KEY = "promptbox_font_size";
+
+export const FONT_SIZE_OPTIONS = [
+  { value: "default", label: "默认" },
+  { value: "md", label: "中" },
+  { value: "lg", label: "大" },
+];
+
 const CSS_HREF = new URL("./prompt_box.css", import.meta.url).href;
 
 export function ensureStyles() {

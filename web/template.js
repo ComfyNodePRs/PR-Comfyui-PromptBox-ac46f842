@@ -132,7 +132,17 @@ export const PANEL_HTML = `
         <button class="pb-tab pb-tab-stats" type="button">统计</button>
       </div>
       <div class="pb-settings-body pb-tab-panel">
-        <div class="pb-settings-empty">暂无设置项</div>
+        <div class="pb-settings-row">
+          <div class="pb-settings-info">
+            <span class="pb-settings-label">全局字体大小</span>
+            <span class="pb-settings-desc">调整面板内文字的整体大小</span>
+          </div>
+          <div class="pb-seg">
+            <button class="pb-seg-btn pb-font-default" type="button">默认</button>
+            <button class="pb-seg-btn pb-font-md" type="button">中</button>
+            <button class="pb-seg-btn pb-font-lg" type="button">大</button>
+          </div>
+        </div>
       </div>
       <div class="pb-stats-body pb-tab-panel" hidden>
         <div class="pb-stat-grid">
@@ -246,6 +256,9 @@ export function queryElements(root) {
     tabStats: root.querySelector(".pb-tab-stats"),
     settingsBody: root.querySelector(".pb-settings-body"),
     statsBody: root.querySelector(".pb-stats-body"),
+    fontDefault: root.querySelector(".pb-font-default"),
+    fontMd: root.querySelector(".pb-font-md"),
+    fontLg: root.querySelector(".pb-font-lg"),
     confirm: root.querySelector(".pb-confirm"),
     confirmMessage: root.querySelector(".pb-confirm-message"),
     confirmOk: root.querySelector(".pb-confirm-ok"),

@@ -486,6 +486,13 @@ export function createEditor(ctx) {
     return stats;
   }
 
+  function syncFontButtons() {
+    const current = ctx.state.fontSize || "default";
+    els.fontDefault.classList.toggle("pb-seg-btn-active", current === "default");
+    els.fontMd.classList.toggle("pb-seg-btn-active", current === "md");
+    els.fontLg.classList.toggle("pb-seg-btn-active", current === "lg");
+  }
+
   function switchSettingsTab(tab) {
     const isStats = tab === "stats";
     els.statsTitle.textContent = isStats ? "统计" : "设置";
@@ -494,6 +501,7 @@ export function createEditor(ctx) {
     els.settingsBody.hidden = isStats;
     els.statsBody.hidden = !isStats;
     els.statsClean.hidden = !isStats;
+    syncFontButtons();
     showStatsMessage("");
   }
 
@@ -583,6 +591,17 @@ export function createEditor(ctx) {
     els.statsClose.addEventListener("click", closeStats);
     els.tabSettings.addEventListener("click", () => switchSettingsTab("settings"));
     els.tabStats.addEventListener("click", () => showStatsTab());
+
+    for (const [button, value] of [
+      [els.fontDefault, "default"],
+      [els.fontMd, "md"],
+      [els.fontLg, "lg"],
+    ]) {
+      button.addEventListener("click", () => {
+        ctx.applyFontSize(value);
+        syncFontButtons();
+      });
+    }
     els.confirmCancel.addEventListener("click", () => closeConfirm(false));
     els.confirmOk.addEventListener("click", () => closeConfirm(true));
     els.confirm.addEventListener("click", (event) => {
