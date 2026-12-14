@@ -39,9 +39,18 @@ export function createRenderer(ctx) {
     return _mctx.measureText(String(text)).width;
   }
 
+  // 标签会跨卡片重复出现，按 字号|文本 缓存宽度，拖动 resize 高频重排时避免重复测量
+  const _chipWidthCache = new Map();
+
   function chipWidth(name) {
     // .pb-chip padding: 1px 6px → 左右各 6px = +12
-    return textWidth(name, 12 * _fontScale) + 12;
+    const key = `${_fontScale}|${name}`;
+    let width = _chipWidthCache.get(key);
+    if (width === undefined) {
+      width = textWidth(name, 12 * _fontScale) + 12;
+      _chipWidthCache.set(key, width);
+    }
+    return width;
   }
 
   function getInfoWidth() {
@@ -55,6 +64,81 @@ export function createRenderer(ctx) {
     const listW = els.list.clientWidth || 600;
     const thumb = _thumbW;
     return listW - 12 - (listW >= 600 ? 80 : 60) - thumb;
+  }
+
+  // 按可用宽度给一行标签排布 chip，放不下的折叠为 +N
+  function layoutTagRow(tagRow, tags, infoW) {
+    const GAP = 4;
+
+    // 先算：不放 plus 的情况下，所有 chip 能不能一行放下
+    let totalAll = 0;
+    for (const tag of tags) {
+      totalAll += chipWidth(tag);
+    }
+    totalAll += (tags.length - 1) * GAP; // N 个 chip 有 (N-1) 个 gap
+
+    let shownCount = tags.length;
+    let hiddenCount = 0;
+
+    if (totalAll > infoW) {
+      // 必须截断。先保守用 "+88" 预留空间算 shownCount
+      const plusMaxW = chipWidth("+88");
+      shownCount = 0;
+      let sumW = 0;
+      for (const tag of tags) {
+        const w = chipWidth(tag);
+        const nextCount = shownCount + 1;
+        // 占位 = ΣchipW + nextCount*gap(chip间) + gap(chip-plus) + plusW
+        const need = sumW + w + nextCount * GAP + plusMaxW;
+        if (need > infoW) break;
+        sumW += w;
+        shownCount = nextCount;
+      }
+
+      // 真实 "+N" 可能比 "+88" 窄，再试能不能多塞一个
+      const realPlusW = chipWidth(`+${tags.length - shownCount}`);
+      if (realPlusW < plusMaxW) {
+        for (let i = shownCount; i < tags.length; i++) {
+          const w = chipWidth(tags[i]);
+          const nextCount = shownCount + 1;
+          const need = sumW + w + nextCount * GAP + realPlusW;
+          if (need > infoW) break;
+          sumW += w;
+          shownCount = nextCount;
+        }
+      }
+      hiddenCount = tags.length - shownCount;
+    }
+
+    // 排布结果没变就不碰 DOM，拖动 resize 高频调用时保持轻量
+    const layoutKey = `${shownCount}/${hiddenCount}`;
+    if (tagRow._pbLayoutKey === layoutKey) return;
+    tagRow._pbLayoutKey = layoutKey;
+
+    tagRow.innerHTML = "";
+    for (let i = 0; i < shownCount; i++) {
+      tagRow.appendChild(buildTagChip(tags[i]));
+    }
+    if (hiddenCount > 0) {
+      const plusChip = document.createElement("span");
+      plusChip.className = "pb-chip pb-chip-more";
+      plusChip.textContent = `+${hiddenCount}`;
+      plusChip.title = tags.slice(shownCount).join("、");
+      tagRow.appendChild(plusChip);
+    }
+  }
+
+  // 节点宽度变化后，按真实宽度重排所有可见卡片的标签行（+N 随宽度动态调整）
+  function relayoutTags() {
+    refreshMetrics();
+    let sharedW = -1;
+    for (const row of els.list.querySelectorAll(".pb-card-tags")) {
+      // 折叠分组内的行不可见，等分组展开时再排
+      if (!row._pbTags || row.offsetParent === null) continue;
+      // 所有卡片等宽，标签行被拉伸铺满 .pb-info，量一次即可复用
+      if (sharedW < 0) sharedW = row.clientWidth || getInfoWidth();
+      layoutTagRow(row, row._pbTags, sharedW);
+    }
   }
 
   const hoverPreview = document.createElement("div");
@@ -444,64 +528,9 @@ export function createRenderer(ctx) {
     if (tags.length) {
       const tagRow = document.createElement("div");
       tagRow.className = "pb-card-tags";
-
-      refreshMetrics();
-      const infoW = getInfoWidth();
-      const GAP = 4;
-
-      // 先算：不放 plus 的情况下，所有 chip 能不能一行放下
-      let totalAll = 0;
-      for (const tag of tags) {
-        totalAll += chipWidth(tag);
-      }
-      totalAll += (tags.length - 1) * GAP; // N 个 chip 有 (N-1) 个 gap
-
-      let shown = tags;
-      let plusHidden = null;
-
-      if (totalAll > infoW) {
-        // 必须截断。先保守用 "+88" 预留空间算 shownCount
-        const plusMaxW = chipWidth("+88");
-        let shownCount = 0;
-        let sumW = 0;
-        for (const tag of tags) {
-          const w = chipWidth(tag);
-          const nextCount = shownCount + 1;
-          // 占位 = ΣchipW + nextCount*gap(chip间) + gap(chip-plus) + plusW
-          const need = sumW + w + nextCount * GAP + plusMaxW;
-          if (need > infoW) break;
-          sumW += w;
-          shownCount = nextCount;
-        }
-
-        // 真实 "+N" 可能比 "+88" 窄，再试能不能多塞一个
-        const hiddenN = tags.length - shownCount;
-        const realPlusW = chipWidth(`+${hiddenN}`);
-        if (realPlusW < plusMaxW) {
-          for (let i = shownCount; i < tags.length; i++) {
-            const w = chipWidth(tags[i]);
-            const nextCount = shownCount + 1;
-            const need = sumW + w + nextCount * GAP + realPlusW;
-            if (need > infoW) break;
-            sumW += w;
-            shownCount = nextCount;
-          }
-        }
-
-        shown = tags.slice(0, shownCount);
-        plusHidden = tags.slice(shownCount);
-      }
-
-      for (const tag of shown) {
-        tagRow.appendChild(buildTagChip(tag));
-      }
-      if (plusHidden) {
-        const plusChip = document.createElement("span");
-        plusChip.className = "pb-chip pb-chip-more";
-        plusChip.textContent = `+${plusHidden.length}`;
-        plusChip.title = plusHidden.join("、");
-        tagRow.appendChild(plusChip);
-      }
+      // 存下完整标签，节点宽度变化时由 relayoutTags 按新宽度重排
+      tagRow._pbTags = tags.slice();
+      layoutTagRow(tagRow, tagRow._pbTags, getInfoWidth());
       info.appendChild(tagRow);
     }
 
@@ -598,6 +627,8 @@ export function createRenderer(ctx) {
       }
       body.hidden = !collapsed;
       arrow.classList.toggle("pb-collapsed", !collapsed);
+      // 折叠期间节点宽度可能已变化，展开时按真实宽度重排标签
+      if (collapsed) relayoutTags();
     });
 
     wrap.append(head, body);
@@ -703,6 +734,8 @@ export function createRenderer(ctx) {
     }
 
     updateSelectionUI();
+    // 列表为空时构建的卡片用的是估算宽度，渲染完成后用实测宽度统一校正
+    relayoutTags();
   }
 
   return {
@@ -714,5 +747,6 @@ export function createRenderer(ctx) {
     renderTagFilter,
     renderSort,
     renderList,
+    relayoutTags,
   };
 }

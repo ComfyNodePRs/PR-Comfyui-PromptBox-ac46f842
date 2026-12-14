@@ -70,12 +70,25 @@ function setupNode(node) {
 
   const els = queryElements(root);
 
+  // 拖动节点改变宽度（或字号/缩略图比例变化）时，按新宽度动态重排卡片标签；
+  // rAF 节流，拖拽过程中每帧最多重排一次
+  let tagRelayoutFrame = 0;
+  function scheduleTagRelayout() {
+    if (tagRelayoutFrame) return;
+    tagRelayoutFrame = window.requestAnimationFrame(() => {
+      tagRelayoutFrame = 0;
+      ctx.relayoutTags?.();
+    });
+  }
+
   function applyFontSize(value) {
     const size = ["default", "md", "lg"].includes(value) ? value : "default";
     state.fontSize = size;
     root.classList.toggle("pb-font-md", size === "md");
     root.classList.toggle("pb-font-lg", size === "lg");
     window.localStorage.setItem(FONT_SIZE_KEY, size);
+    // 字号变了 chip 宽度跟着变，需要重排标签
+    scheduleTagRelayout();
   }
 
   function applyThumbRatio(value) {
@@ -84,6 +97,8 @@ function setupNode(node) {
     root.classList.toggle("pb-thumb-43", ratio === "4:3");
     root.classList.toggle("pb-thumb-32", ratio === "3:2");
     window.localStorage.setItem(THUMB_RATIO_KEY, ratio);
+    // 缩略图宽度变了信息区宽度跟着变，需要重排标签
+    scheduleTagRelayout();
   }
 
   applyFontSize(state.fontSize);
@@ -101,6 +116,11 @@ function setupNode(node) {
     applyFontSize,
     applyThumbRatio,
   });
+
+  // 观察列表宽度：拖动节点改变宽度时动态重排标签，
+  // 观察 DOM 元素而非依赖 node.onResize，可同时覆盖经典画布与 Vue Nodes 两种模式
+  const listResizeObserver = new ResizeObserver(scheduleTagRelayout);
+  listResizeObserver.observe(els.list);
 
   function setStatus(message, ok = false) {
     els.status.textContent = message || "";
@@ -475,6 +495,11 @@ function setupNode(node) {
   node.onRemoved = function () {
     window.removeEventListener("wheel", handleWheelCapture, true);
     window.clearInterval(layoutTimer);
+    listResizeObserver.disconnect();
+    if (tagRelayoutFrame) {
+      window.cancelAnimationFrame(tagRelayoutFrame);
+      tagRelayoutFrame = 0;
+    }
     return originalOnRemoved?.apply(this, arguments);
   };
 
