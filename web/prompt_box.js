@@ -12,6 +12,7 @@ import {
   FONT_SIZE_KEY,
   SORT_KEY,
   SORT_OPTIONS,
+  THUMB_RATIO_KEY,
   ensureStyles,
   hideWidget,
 } from "./utils.js";
@@ -30,6 +31,7 @@ function setupNode(node) {
 
   const savedSort = window.localStorage.getItem(SORT_KEY);
   const savedFontSize = window.localStorage.getItem(FONT_SIZE_KEY) || "default";
+  const savedThumbRatio = window.localStorage.getItem(THUMB_RATIO_KEY) || "1:1";
 
   const state = {
     keyword: "",
@@ -56,6 +58,9 @@ function setupNode(node) {
     fontSize: ["default", "md", "lg"].includes(savedFontSize)
       ? savedFontSize
       : "default",
+    thumbRatio: ["1:1", "4:3"].includes(savedThumbRatio)
+      ? savedThumbRatio
+      : "1:1",
   };
 
   const root = document.createElement("div");
@@ -72,7 +77,15 @@ function setupNode(node) {
     window.localStorage.setItem(FONT_SIZE_KEY, size);
   }
 
+  function applyThumbRatio(value) {
+    const ratio = value === "4:3" ? "4:3" : "1:1";
+    state.thumbRatio = ratio;
+    root.classList.toggle("pb-thumb-43", ratio === "4:3");
+    window.localStorage.setItem(THUMB_RATIO_KEY, ratio);
+  }
+
   applyFontSize(state.fontSize);
+  applyThumbRatio(state.thumbRatio);
 
   const ctx = { state, els, root };
   const renderer = createRenderer(ctx);
@@ -84,6 +97,7 @@ function setupNode(node) {
     loadAll,
     locateSelected,
     applyFontSize,
+    applyThumbRatio,
   });
 
   function setStatus(message, ok = false) {

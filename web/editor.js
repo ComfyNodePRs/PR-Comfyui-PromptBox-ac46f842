@@ -493,6 +493,12 @@ export function createEditor(ctx) {
     els.fontLg.classList.toggle("pb-seg-btn-active", current === "lg");
   }
 
+  function syncThumbButtons() {
+    const current = ctx.state.thumbRatio || "1:1";
+    els.ratio11.classList.toggle("pb-seg-btn-active", current === "1:1");
+    els.ratio43.classList.toggle("pb-seg-btn-active", current === "4:3");
+  }
+
   function switchSettingsTab(tab) {
     const isStats = tab === "stats";
     els.statsTitle.textContent = isStats ? "统计" : "设置";
@@ -502,6 +508,7 @@ export function createEditor(ctx) {
     els.statsBody.hidden = !isStats;
     els.statsClean.hidden = !isStats;
     syncFontButtons();
+    syncThumbButtons();
     showStatsMessage("");
   }
 
@@ -600,6 +607,16 @@ export function createEditor(ctx) {
       button.addEventListener("click", () => {
         ctx.applyFontSize(value);
         syncFontButtons();
+      });
+    }
+
+    for (const [button, value] of [
+      [els.ratio11, "1:1"],
+      [els.ratio43, "4:3"],
+    ]) {
+      button.addEventListener("click", () => {
+        ctx.applyThumbRatio(value);
+        syncThumbButtons();
       });
     }
     els.confirmCancel.addEventListener("click", () => closeConfirm(false));

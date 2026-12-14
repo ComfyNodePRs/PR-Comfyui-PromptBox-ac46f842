@@ -143,6 +143,16 @@ export const PANEL_HTML = `
             <button class="pb-seg-btn pb-font-lg" type="button">大</button>
           </div>
         </div>
+        <div class="pb-settings-row">
+          <div class="pb-settings-info">
+            <span class="pb-settings-label">缩略图比例</span>
+            <span class="pb-settings-desc">列表卡片缩略图的比例，不影响分组</span>
+          </div>
+          <div class="pb-seg">
+            <button class="pb-seg-btn pb-ratio-11" type="button">1:1</button>
+            <button class="pb-seg-btn pb-ratio-43" type="button">4:3</button>
+          </div>
+        </div>
       </div>
       <div class="pb-stats-body pb-tab-panel" hidden>
         <div class="pb-stat-grid">
@@ -259,6 +269,8 @@ export function queryElements(root) {
     fontDefault: root.querySelector(".pb-font-default"),
     fontMd: root.querySelector(".pb-font-md"),
     fontLg: root.querySelector(".pb-font-lg"),
+    ratio11: root.querySelector(".pb-ratio-11"),
+    ratio43: root.querySelector(".pb-ratio-43"),
     confirm: root.querySelector(".pb-confirm"),
     confirmMessage: root.querySelector(".pb-confirm-message"),
     confirmOk: root.querySelector(".pb-confirm-ok"),
