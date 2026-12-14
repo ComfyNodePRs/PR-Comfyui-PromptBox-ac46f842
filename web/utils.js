@@ -10,6 +10,8 @@ export const SORT_OPTIONS = [
 
 export const SORT_KEY = "promptbox_sort";
 
+export const DEFAULT_SORT = "updated_desc";
+
 export const FONT_SIZE_KEY = "promptbox_font_size";
 
 export const THUMB_RATIO_KEY = "promptbox_thumb_ratio";
@@ -126,10 +128,15 @@ export function attachSuggestions(input, getOptions) {
     box.hidden = false;
   };
 
-  input.addEventListener("focus", render);
+  let blurTimer = 0;
+  input.addEventListener("focus", () => {
+    // 快速失焦又聚焦时，取消待执行的隐藏，避免建议框被旧定时器误关
+    window.clearTimeout(blurTimer);
+    render();
+  });
   input.addEventListener("input", render);
   input.addEventListener("blur", () => {
-    window.setTimeout(() => {
+    blurTimer = window.setTimeout(() => {
       box.hidden = true;
     }, 100);
   });

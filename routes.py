@@ -55,6 +55,11 @@ def _error(message: str, status: int = 400) -> web.Response:
     return web.json_response({"error": message}, status=status)
 
 
+def _write_bytes(path: str, data: bytes) -> None:
+    with open(path, "wb") as handle:
+        handle.write(data)
+
+
 def _parse_prompt_payload(
     data: dict,
 ) -> tuple[str, str, str, str, str, str, list[str]] | None:
@@ -321,7 +326,8 @@ async def upload_thumbnail(request: web.Request) -> web.Response:
     if ext not in ALLOWED_THUMB_EXTS:
         return _error("仅支持 PNG / JPG / JPEG / WEBP / GIF 图片")
 
-    raw = file_field.file.read()
+    # aiohttp 已把上传落盘，这里 read/write 都是阻塞 IO，挪到线程避免卡住事件循环
+    raw = await asyncio.to_thread(file_field.file.read)
     if len(raw) > MAX_UPLOAD_BYTES:
         return _error("图片不能超过 10MB", status=413)
 
@@ -332,8 +338,7 @@ async def upload_thumbnail(request: web.Request) -> web.Response:
 
     name = f"{uuid.uuid4().hex}{ext}"
     target = os.path.join(storage.get_thumbnail_dir(), name)
-    with open(target, "wb") as handle:
-        handle.write(raw)
+    await asyncio.to_thread(_write_bytes, target, raw)
 
     return web.json_response({"url": f"/prompt_box/thumbnail/{name}"})
 

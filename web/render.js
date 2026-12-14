@@ -2,6 +2,7 @@
 import { setPromptFavorite } from "./api.js";
 import {
   DEFAULT_CATEGORY,
+  DEFAULT_SORT,
   SORT_KEY,
   SORT_OPTIONS,
   buildTagChip,
@@ -22,8 +23,9 @@ export function createRenderer(ctx) {
   let _fontScale = 1;
   let _thumbW = 100;
   let _actionsWidth = 80;
-  let _cachedInfoWidth = -1;
 
+  // 读 computed style 有开销，只在渲染入口（renderList / relayoutTags）调用一次，
+  // 构建卡片时直接用缓存值，避免每张卡片都 getComputedStyle
   function refreshMetrics() {
     const root = els.list.closest(".pb-root") || document.querySelector(".pb-root");
     if (!root) return;
@@ -31,7 +33,6 @@ export function createRenderer(ctx) {
     _fontScale = parseFloat(cs.getPropertyValue("--pb-font-scale")) || 1;
     const tw = cs.getPropertyValue("--pb-thumb-w");
     _thumbW = parseInt(tw, 10) || 100;
-    _cachedInfoWidth = -1; // 下次再算
   }
 
   function textWidth(text, fontSize = 12) {
@@ -54,7 +55,6 @@ export function createRenderer(ctx) {
   }
 
   function getInfoWidth() {
-    refreshMetrics();
     const sampleCard = els.list.querySelector(".pb-card");
     if (sampleCard) {
       const info = sampleCard.querySelector(".pb-info");
@@ -206,15 +206,17 @@ export function createRenderer(ctx) {
 
   function updateSelectionUI() {
     const selected = Number(state.selectedId) || 0;
+    // 只算一次选中项所在分组，避免每个分组都全量扫描 prompts（O(G×P) → O(P+G)）
+    const selectedPrompt = selected
+      ? state.prompts.find((prompt) => Number(prompt.id) === selected)
+      : null;
+    const selectedKey = selectedPrompt ? sectionKeyOf(selectedPrompt) : "";
+
     els.list.querySelectorAll(".pb-card").forEach((card) => {
       card.classList.toggle("pb-selected", Number(card.dataset.id) === selected);
     });
     els.list.querySelectorAll(".pb-group").forEach((group) => {
-      const key = group.dataset.key;
-      const hasSelected = state.prompts.some(
-        (prompt) => Number(prompt.id) === selected && sectionKeyOf(prompt) === key
-      );
-      group.classList.toggle("pb-selected", hasSelected);
+      group.classList.toggle("pb-selected", group.dataset.key === selectedKey);
     });
   }
 
@@ -392,7 +394,7 @@ export function createRenderer(ctx) {
   function renderSort() {
     const current =
       SORT_OPTIONS.find((option) => option.value === state.sort) ||
-      SORT_OPTIONS[0];
+      SORT_OPTIONS.find((option) => option.value === DEFAULT_SORT);
     els.sortBtn.title = `排序：${current.label}`;
 
     renderFilterMenu(els.sortMenu, SORT_OPTIONS, state.sort, (option) => {
@@ -706,6 +708,9 @@ export function createRenderer(ctx) {
 
     const empty = els.list.querySelector(".pb-empty");
     if (empty) empty.remove();
+
+    // 一次渲染只读一次 computed style，供本轮所有 buildCard 复用
+    refreshMetrics();
 
     const keys = new Set(ordered.map((section) => section.key));
     for (const [key, entry] of sectionCache) {

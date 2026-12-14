@@ -9,6 +9,7 @@ import { createEditor } from "./editor.js";
 import { createRenderer } from "./render.js";
 import { PANEL_HTML, queryElements } from "./template.js";
 import {
+  DEFAULT_SORT,
   FONT_SIZE_KEY,
   SORT_KEY,
   SORT_OPTIONS,
@@ -18,6 +19,57 @@ import {
 } from "./utils.js";
 
 const NODE_TYPE = "PromptBox";
+
+// 所有节点实例共享一个布局同步定时器：轮询全局只有一个，主题探测每轮也只做一次
+const layoutSyncTasks = new Set();
+let layoutSyncTimer = 0;
+
+function registerLayoutSync(task) {
+  layoutSyncTasks.add(task);
+  if (!layoutSyncTimer) {
+    layoutSyncTimer = window.setInterval(() => {
+      const light = detectLightTheme();
+      for (const task of layoutSyncTasks) task(light);
+    }, 800);
+  }
+}
+
+function unregisterLayoutSync(task) {
+  layoutSyncTasks.delete(task);
+  if (!layoutSyncTasks.size && layoutSyncTimer) {
+    window.clearInterval(layoutSyncTimer);
+    layoutSyncTimer = 0;
+  }
+}
+
+function detectLightTheme() {
+  const values = [];
+  try {
+    values.push(app.extensionManager?.setting?.get?.("Comfy.ColorPalette"));
+  } catch {}
+  try {
+    values.push(app.ui?.settings?.getSettingValue?.("Comfy.ColorPalette"));
+  } catch {}
+  for (const value of values) {
+    const text = String(value || "").toLowerCase();
+    if (!text) continue;
+    if (text.includes("light")) return true;
+    if (text.includes("dark")) return false;
+  }
+
+  const style = getComputedStyle(document.documentElement);
+  for (const name of ["--comfy-menu-bg", "--bg-color"]) {
+    const raw = style.getPropertyValue(name).trim();
+    const match = raw.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+    if (match) {
+      const r = Number(match[1]);
+      const g = Number(match[2]);
+      const b = Number(match[3]);
+      return (r * 299 + g * 587 + b * 114) / 1000 > 140;
+    }
+  }
+  return false;
+}
 
 function setupNode(node) {
   ensureStyles();
@@ -39,7 +91,7 @@ function setupNode(node) {
     groupFilter: 0,
     sort: SORT_OPTIONS.some((option) => option.value === savedSort)
       ? savedSort
-      : "updated_desc",
+      : DEFAULT_SORT,
     prompts: [],
     categories: [],
     groups: [],
@@ -146,31 +198,38 @@ function setupNode(node) {
     app.graph?.setDirtyCanvas(true, true);
   }
 
+  // 并发触发的 loadAll 只认最后一次：旧请求的响应到达时直接丢弃，避免覆盖新数据
+  let loadAllSeq = 0;
+
   async function loadAll() {
+    const seq = ++loadAllSeq;
+    let results;
     try {
-      const [listResult, categoryResult, groupResult, tagResult] =
-        await Promise.all([
-          listPrompts({
-            keyword: state.keyword,
-            category: state.category,
-            tags: state.selectedTags,
-            sort: state.sort,
-            groupId: state.groupFilter,
-          }),
-          getCategories(),
-          getGroups(),
-          getTags(),
-        ]);
-      state.prompts = listResult.prompts || [];
-      state.categories = categoryResult.categories || [];
-      state.groups = groupResult.groups || [];
-      state.tags = tagResult.tags || [];
-      ctx.applyDefaultCollapse();
-      setStatus("");
+      results = await Promise.all([
+        listPrompts({
+          keyword: state.keyword,
+          category: state.category,
+          tags: state.selectedTags,
+          sort: state.sort,
+          groupId: state.groupFilter,
+        }),
+        getCategories(),
+        getGroups(),
+        getTags(),
+      ]);
     } catch (error) {
-      setStatus(`加载失败：${error.message}`);
+      if (seq === loadAllSeq) setStatus(`加载失败：${error.message}`);
       return;
     }
+    if (seq !== loadAllSeq) return;
+
+    const [listResult, categoryResult, groupResult, tagResult] = results;
+    state.prompts = listResult.prompts || [];
+    state.categories = categoryResult.categories || [];
+    state.groups = groupResult.groups || [];
+    state.tags = tagResult.tags || [];
+    ctx.applyDefaultCollapse();
+    setStatus("");
 
     ctx.renderGroupFilter();
     ctx.renderTagFilter();
@@ -264,37 +323,7 @@ function setupNode(node) {
     }
   }
 
-  function detectLightTheme() {
-    const values = [];
-    try {
-      values.push(app.extensionManager?.setting?.get?.("Comfy.ColorPalette"));
-    } catch {}
-    try {
-      values.push(app.ui?.settings?.getSettingValue?.("Comfy.ColorPalette"));
-    } catch {}
-    for (const value of values) {
-      const text = String(value || "").toLowerCase();
-      if (!text) continue;
-      if (text.includes("light")) return true;
-      if (text.includes("dark")) return false;
-    }
-
-    const style = getComputedStyle(document.documentElement);
-    for (const name of ["--comfy-menu-bg", "--bg-color"]) {
-      const raw = style.getPropertyValue(name).trim();
-      const match = raw.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/);
-      if (match) {
-        const r = Number(match[1]);
-        const g = Number(match[2]);
-        const b = Number(match[3]);
-        return (r * 299 + g * 587 + b * 114) / 1000 > 140;
-      }
-    }
-    return false;
-  }
-
-  function syncTheme() {
-    const light = detectLightTheme();
+  function applyTheme(light) {
     root.classList.toggle("pb-light", light);
     renderer.hoverPreview.classList.toggle("pb-light", light);
   }
@@ -352,9 +381,17 @@ function setupNode(node) {
     }, 250);
   });
 
-  // 聚焦时展开搜索框，右边缘刚好对齐排序按钮（随字号与节点宽度自适应）
+  // 收起状态下用鼠标点击（典型场景：点原生 X 清空）时，若 focus 同步展开会把 X
+  // 从鼠标下挪走导致清空点不中；先记 pending，等本次点击完成后再展开
+  let searchExpandPending = false;
+  // 自己跟踪焦点状态，不用 document.activeElement（Shadow DOM 下拿到的是宿主元素）
+  let searchFocused = false;
+
+  // 展开搜索框，右边缘刚好对齐排序按钮（随字号与节点宽度自适应）；
+  // 展开态由 pb-expanded 类驱动，便于在点击过程中推迟展开
   function expandSearch() {
     const box = els.search.parentElement;
+    box.classList.add("pb-expanded");
     const rootRect = root.getBoundingClientRect();
     const scale = root.offsetWidth ? rootRect.width / root.offsetWidth : 1;
     if (!scale) return;
@@ -364,9 +401,38 @@ function setupNode(node) {
     els.search.style.width = `${Math.max(width, box.offsetWidth)}px`;
   }
 
-  els.search.addEventListener("focus", expandSearch);
-  els.search.addEventListener("blur", () => {
+  function collapseSearch() {
+    searchExpandPending = false;
+    els.search.parentElement.classList.remove("pb-expanded");
     els.search.style.width = "";
+  }
+
+  els.search.addEventListener("pointerdown", () => {
+    if (!els.search.parentElement.classList.contains("pb-expanded")) {
+      searchExpandPending = true;
+    }
+  });
+
+  function finishSearchExpand() {
+    if (!searchExpandPending) return;
+    searchExpandPending = false;
+    if (searchFocused) expandSearch();
+  }
+
+  // 多个事件兜底，任何一条事件链通路都能完成"点击结束后展开"
+  window.addEventListener("pointerup", finishSearchExpand);
+  window.addEventListener("pointercancel", finishSearchExpand);
+  window.addEventListener("mouseup", finishSearchExpand);
+  els.search.addEventListener("click", finishSearchExpand);
+
+  els.search.addEventListener("focus", () => {
+    searchFocused = true;
+    // 键盘 Tab 聚焦立即展开；鼠标点击等本次点击完成后再展开
+    if (!searchExpandPending) expandSearch();
+  });
+  els.search.addEventListener("blur", () => {
+    searchFocused = false;
+    collapseSearch();
   });
 
   function closeFilterMenus(except = null) {
@@ -472,9 +538,10 @@ function setupNode(node) {
     passive: true,
   });
 
-  // 切换 Nodes 2.0 开关不会重建节点，用轻量轮询确保样式能及时切换
+  // 切换 Nodes 2.0 开关不会重建节点，用轻量轮询确保样式能及时切换；
+  // 多个节点实例共享同一个定时器，主题探测由调度器统一提供
   syncPanelLayout();
-  syncTheme();
+  applyTheme(detectLightTheme());
   syncVueOffset();
   // 控件挂载后标题栏高度才可测量，启动阶段逐帧校正，把首帧尺寸偏差压缩到 1~2 帧
   let vueSyncFrames = 0;
@@ -484,18 +551,24 @@ function setupNode(node) {
     if (vueSyncFrames < 90) window.requestAnimationFrame(vueSyncBurst);
   }
   window.requestAnimationFrame(vueSyncBurst);
-  const layoutTimer = window.setInterval(() => {
+  const syncLayout = (light) => {
     syncPanelLayout();
     syncDisabledState();
-    syncTheme();
+    applyTheme(light);
     syncVueOffset();
-  }, 800);
+  };
+  registerLayoutSync(syncLayout);
 
   const originalOnRemoved = node.onRemoved;
   node.onRemoved = function () {
     window.removeEventListener("wheel", handleWheelCapture, true);
-    window.clearInterval(layoutTimer);
+    window.removeEventListener("pointerup", finishSearchExpand);
+    window.removeEventListener("pointercancel", finishSearchExpand);
+    window.removeEventListener("mouseup", finishSearchExpand);
+    unregisterLayoutSync(syncLayout);
     listResizeObserver.disconnect();
+    // hoverPreview 挂在 document.body 上，不随节点一起移除，需要手动清理
+    renderer.hoverPreview.remove();
     if (tagRelayoutFrame) {
       window.cancelAnimationFrame(tagRelayoutFrame);
       tagRelayoutFrame = 0;

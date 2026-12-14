@@ -223,16 +223,17 @@ def _clear_missing_thumbnails(
     if not local_items:
         return
 
-    try:
-        existing = set(os.listdir(get_thumbnail_dir()))
-    except OSError:
-        existing = set()
-
+    # 按引用的文件名逐个检查，避免每次列表查询都 listdir 整个缩略图目录
+    thumb_dir = get_thumbnail_dir()
     stale_ids = []
     for item in local_items:
         url = str(item.get("thumbnail") or "")
-        name = url[len(THUMBNAIL_PREFIX) :]
-        if name and name in existing:
+        name = url[len(THUMBNAIL_PREFIX):]
+        if (
+            name
+            and os.path.basename(name) == name
+            and os.path.isfile(os.path.join(thumb_dir, name))
+        ):
             continue
         item["thumbnail"] = ""
         stale_ids.append(item["id"])
@@ -750,9 +751,11 @@ def merge_group(source_id: int, target_id: int) -> tuple[str, dict | None]:
             return "missing", None
 
         target_thumb = target["thumbnail"] or source["thumbnail"] or ""
+        # 提示词随组迁移时同步分类，保持与目标组一致（与 update_group 的行为对齐），
+        # 否则按「分类 + 分组」筛选时这些提示词会被过滤掉
         conn.execute(
-            "UPDATE prompts SET group_id = ? WHERE group_id = ?",
-            (target_id, source_id),
+            "UPDATE prompts SET group_id = ?, category = ? WHERE group_id = ?",
+            (target_id, target["category"], source_id),
         )
         conn.execute(
             "UPDATE prompt_groups SET thumbnail = ? WHERE id = ?",

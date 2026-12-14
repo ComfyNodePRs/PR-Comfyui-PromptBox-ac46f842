@@ -120,7 +120,7 @@
   min-width: 0;
 }
 
-.pb-search-box:focus-within .pb-search {
+.pb-search-box.pb-expanded .pb-search {
   position: absolute;
   left: 0;
   top: 0;
