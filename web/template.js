@@ -151,6 +151,7 @@ export const PANEL_HTML = `
           <div class="pb-seg">
             <button class="pb-seg-btn pb-ratio-11" type="button">1:1</button>
             <button class="pb-seg-btn pb-ratio-43" type="button">4:3</button>
+            <button class="pb-seg-btn pb-ratio-32" type="button">3:2</button>
           </div>
         </div>
       </div>
@@ -271,6 +272,7 @@ export function queryElements(root) {
     fontLg: root.querySelector(".pb-font-lg"),
     ratio11: root.querySelector(".pb-ratio-11"),
     ratio43: root.querySelector(".pb-ratio-43"),
+    ratio32: root.querySelector(".pb-ratio-32"),
     confirm: root.querySelector(".pb-confirm"),
     confirmMessage: root.querySelector(".pb-confirm-message"),
     confirmOk: root.querySelector(".pb-confirm-ok"),

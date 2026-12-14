@@ -79,9 +79,10 @@ function setupNode(node) {
   }
 
   function applyThumbRatio(value) {
-    const ratio = value === "4:3" ? "4:3" : "1:1";
+    const ratio = value === "4:3" || value === "3:2" ? value : "1:1";
     state.thumbRatio = ratio;
     root.classList.toggle("pb-thumb-43", ratio === "4:3");
+    root.classList.toggle("pb-thumb-32", ratio === "3:2");
     window.localStorage.setItem(THUMB_RATIO_KEY, ratio);
   }
 

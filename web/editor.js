@@ -497,6 +497,7 @@ export function createEditor(ctx) {
     const current = ctx.state.thumbRatio || "1:1";
     els.ratio11.classList.toggle("pb-seg-btn-active", current === "1:1");
     els.ratio43.classList.toggle("pb-seg-btn-active", current === "4:3");
+    els.ratio32.classList.toggle("pb-seg-btn-active", current === "3:2");
   }
 
   function switchSettingsTab(tab) {
@@ -613,6 +614,7 @@ export function createEditor(ctx) {
     for (const [button, value] of [
       [els.ratio11, "1:1"],
       [els.ratio43, "4:3"],
+      [els.ratio32, "3:2"],
     ]) {
       button.addEventListener("click", () => {
         ctx.applyThumbRatio(value);
