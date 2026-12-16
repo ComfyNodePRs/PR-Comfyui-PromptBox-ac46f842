@@ -1276,16 +1276,64 @@
 
 .pb-thumb-preview {
   flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
+  width: 64px;
+  height: 64px;
   border-radius: 6px;
   overflow: hidden;
-  background: transparent;
+  /* 统一底色 + 透明边框占位，有图/无图尺寸与外观一致 */
+  background: var(--pb-input-bg);
+  border: 1px solid transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--pb-muted);
   font-size: calc(11px * var(--pb-font-scale));
+}
+
+/* 无图 / 加载失败：虚线框提示可放置图片 */
+.pb-thumb-preview.pb-thumb-empty {
+  border-color: var(--pb-border);
+  border-style: dashed;
+}
+
+/* 缩略图容器：为右上角移除按钮提供定位基准 */
+.pb-thumb-box {
+  position: relative;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+}
+
+.pb-thumb-clear {
+  position: absolute;
+  /* 内缩 2px，和右侧紧邻的 URL 输入框拉开距离，避免误触 */
+  top: 2px;
+  right: 2px;
+  width: calc(16px * var(--pb-font-scale));
+  height: calc(16px * var(--pb-font-scale));
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  /* 默认低调：半透明淡底，不做强调 */
+  background: rgba(0, 0, 0, 0.32);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: calc(12px * var(--pb-font-scale));
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* 仅按钮自身悬停时高亮；不加过渡，避免鼠标移到相邻输入框后红色残留 */
+.pb-thumb-clear:hover {
+  background: var(--pb-danger);
+  color: #ffffff;
+}
+
+/* 作者样式的 display 会覆盖 UA 的 [hidden]，需要显式隐藏 */
+.pb-thumb-clear[hidden] {
+  display: none;
 }
 
 .pb-thumb-preview img {
@@ -1304,9 +1352,12 @@
   width: 100%;
   font-size: calc(12px * var(--pb-font-scale));
   color: var(--pb-muted);
+  /* 原生 file 控件整体都会响应点击；先整体禁用，再只对按钮恢复，让文件名文本不可点 */
+  pointer-events: none;
 }
 
 .pb-input-thumb-file::file-selector-button {
+  pointer-events: auto;
   background: var(--pb-btn-bg);
   border: 1px solid var(--pb-border);
   color: var(--pb-text);

@@ -111,14 +111,21 @@ export function createEditor(ctx) {
 
   function renderImagePreview(container, url, alt) {
     container.innerHTML = "";
+    // 空态统一标记，保证无图/失效时和“有图”一样占据 64×64 的可见区域
+    const setEmpty = (text) => {
+      container.classList.add("pb-thumb-empty");
+      container.textContent = text;
+    };
     if (!url) {
-      container.textContent = "无图";
+      setEmpty("无图");
       return;
     }
+    container.classList.remove("pb-thumb-empty");
     const img = document.createElement("img");
     img.src = url;
     img.alt = alt;
     img.addEventListener("error", () => {
+      container.classList.add("pb-thumb-empty");
       container.textContent = "失效";
     });
     container.appendChild(img);
@@ -127,6 +134,15 @@ export function createEditor(ctx) {
   // ---- 提示词编辑器 ----
   function renderThumbPreview() {
     renderImagePreview(els.thumbPreview, state.thumbUrl, "缩略图预览");
+    // 有图才显示移除按钮
+    els.thumbClear.hidden = !state.thumbUrl;
+  }
+
+  function clearThumb() {
+    state.thumbUrl = "";
+    els.inputThumbUrl.value = "";
+    els.inputThumbFile.value = "";
+    renderThumbPreview();
   }
 
   function openEditor(prompt) {
@@ -268,6 +284,15 @@ export function createEditor(ctx) {
   // ---- 分组编辑器 ----
   function renderGroupThumbPreview() {
     renderImagePreview(els.groupThumbPreview, state.groupThumbUrl, "分组缩略图预览");
+    // 有图才显示移除按钮
+    els.groupThumbClear.hidden = !state.groupThumbUrl;
+  }
+
+  function clearGroupThumb() {
+    state.groupThumbUrl = "";
+    els.groupThumbUrl.value = "";
+    els.groupThumbFile.value = "";
+    renderGroupThumbPreview();
   }
 
   function openGroupEditor(section) {
@@ -736,6 +761,12 @@ export function createEditor(ctx) {
       uploadThumbnail(file);
     });
 
+    els.thumbClear.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      clearThumb();
+    });
+
     let groupNamePicked = false;
     attachSuggestions(els.groupCategoryInput, categoryOptions);
     attachSuggestions(els.groupNameInput, () =>
@@ -777,6 +808,12 @@ export function createEditor(ctx) {
       event.preventDefault();
       event.stopPropagation();
       uploadGroupThumbnail(file);
+    });
+
+    els.groupThumbClear.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      clearGroupThumb();
     });
   }
 

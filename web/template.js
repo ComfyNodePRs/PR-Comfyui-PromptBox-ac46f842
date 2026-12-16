@@ -80,14 +80,17 @@ export const PANEL_HTML = `
         <span>负向提示词</span>
         <textarea class="pb-input-content pb-input-negative" rows="2" placeholder="填写负向提示词…"></textarea>
       </label>
-      <label class="pb-field">
+      <div class="pb-field">
         <span>缩略图（支持从图片中解析内嵌提示词）</span>
         <div class="pb-thumb-edit" tabindex="0" title="点击缩略图区域后可按 Ctrl+V 粘贴剪贴板图片；图片含内嵌提示词时自动回填正/负向">
-          <div class="pb-thumb-preview"></div>
+          <div class="pb-thumb-box">
+            <div class="pb-thumb-preview"></div>
+            <button class="pb-thumb-clear" type="button" title="移除缩略图" hidden>×</button>
+          </div>
           <input class="pb-input-thumb-url" type="text" placeholder="图片 URL，或选择下方文件上传" />
         </div>
         <input class="pb-input-thumb-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
-      </label>
+      </div>
       </div>
     </div>
     <div class="pb-editor pb-group-editor" hidden>
@@ -110,14 +113,17 @@ export const PANEL_HTML = `
           <input class="pb-group-name-input" type="text" placeholder="输入新名称，或选已有分组合并" />
         </label>
       </div>
-      <label class="pb-field">
+      <div class="pb-field">
         <span>缩略图</span>
         <div class="pb-thumb-edit pb-group-thumb-edit" tabindex="0" title="点击缩略图区域后可按 Ctrl+V 粘贴剪贴板图片">
-          <div class="pb-group-thumb-preview pb-thumb-preview"></div>
+          <div class="pb-thumb-box">
+            <div class="pb-group-thumb-preview pb-thumb-preview"></div>
+            <button class="pb-thumb-clear pb-group-thumb-clear" type="button" title="移除缩略图" hidden>×</button>
+          </div>
           <input class="pb-group-thumb-url pb-input-thumb-url" type="text" placeholder="图片 URL，或选择下方文件上传" />
         </div>
         <input class="pb-group-thumb-file pb-input-thumb-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
-      </label>
+      </div>
       </div>
     </div>
     <div class="pb-editor pb-stats" hidden>
@@ -261,6 +267,7 @@ export function queryElements(root) {
     inputThumbFile: root.querySelector(".pb-input-thumb-file"),
     thumbEdit: root.querySelector(".pb-thumb-edit"),
     thumbPreview: root.querySelector(".pb-thumb-preview"),
+    thumbClear: root.querySelector(".pb-thumb-clear"),
     save: root.querySelector(".pb-save"),
     cancel: root.querySelector(".pb-cancel"),
     groupEditor: root.querySelector(".pb-group-editor"),
@@ -271,6 +278,7 @@ export function queryElements(root) {
     groupThumbFile: root.querySelector(".pb-group-thumb-file"),
     groupThumbEdit: root.querySelector(".pb-group-thumb-edit"),
     groupThumbPreview: root.querySelector(".pb-group-thumb-preview"),
+    groupThumbClear: root.querySelector(".pb-group-thumb-clear"),
     groupSave: root.querySelector(".pb-group-save"),
     groupCancel: root.querySelector(".pb-group-cancel"),
     stats: root.querySelector(".pb-stats"),
