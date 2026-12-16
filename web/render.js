@@ -30,7 +30,11 @@ export function createRenderer(ctx) {
     const root = els.list.closest(".pb-root") || document.querySelector(".pb-root");
     if (!root) return;
     const cs = getComputedStyle(root);
-    _fontScale = parseFloat(cs.getPropertyValue("--pb-font-scale")) || 1;
+    // chipWidth 只用于卡片标签，读卡片专属比例（特大档位下与全局比例不同）
+    _fontScale =
+      parseFloat(cs.getPropertyValue("--pb-card-font-scale")) ||
+      parseFloat(cs.getPropertyValue("--pb-font-scale")) ||
+      1;
     const tw = cs.getPropertyValue("--pb-thumb-w");
     _thumbW = parseInt(tw, 10) || 100;
   }

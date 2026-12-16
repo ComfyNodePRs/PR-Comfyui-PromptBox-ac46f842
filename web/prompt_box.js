@@ -114,7 +114,7 @@ function setupNode(node) {
     mergeTargetId: null,
     editingTags: [],
     previewPrompt: null,
-    fontSize: ["default", "md", "lg"].includes(savedFontSize)
+    fontSize: ["default", "md", "lg", "xl"].includes(savedFontSize)
       ? savedFontSize
       : "default",
     thumbRatio: ["1:1", "4:3", "3:2"].includes(savedThumbRatio)
@@ -141,10 +141,11 @@ function setupNode(node) {
   }
 
   function applyFontSize(value) {
-    const size = ["default", "md", "lg"].includes(value) ? value : "default";
+    const size = ["default", "md", "lg", "xl"].includes(value) ? value : "default";
     state.fontSize = size;
     root.classList.toggle("pb-font-md", size === "md");
     root.classList.toggle("pb-font-lg", size === "lg");
+    root.classList.toggle("pb-font-xl", size === "xl");
     window.localStorage.setItem(FONT_SIZE_KEY, size);
     // 字号变了 chip 宽度跟着变，需要重排标签
     scheduleTagRelayout();

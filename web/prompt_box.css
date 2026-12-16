@@ -39,6 +39,8 @@
   --pb-menu-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   --pb-dialog-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
   --pb-font-scale: 1;
+  /* 列表卡片专属字号比例：默认跟随全局比例，特大档位单独放大到 1.6 */
+  --pb-card-font-scale: var(--pb-font-scale);
   --pb-thumb-w: 100px;
   --pb-thumb-h: 100px;
   --comfy-widget-min-height: 380px;
@@ -75,6 +77,12 @@
 
 .pb-root.pb-font-lg {
   --pb-font-scale: 1.4;
+}
+
+/* 特大：其他控件维持“大”的 1.4，仅列表卡片字号放大到 1.6 */
+.pb-root.pb-font-xl {
+  --pb-font-scale: 1.4;
+  --pb-card-font-scale: 1.6;
 }
 
 /* 列表卡片缩略图比例：4:3 竖屏，宽度不变、仅加高（不影响分组缩略图） */
@@ -289,13 +297,13 @@
 
 .pb-fav-btn {
   flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
+  width: calc(20px * var(--pb-card-font-scale));
+  height: calc(20px * var(--pb-card-font-scale));
   padding: 0;
   border: none;
   background: transparent;
   color: var(--pb-muted);
-  font-size: calc(16px * var(--pb-font-scale));
+  font-size: calc(16px * var(--pb-card-font-scale));
   line-height: 1;
   cursor: pointer;
 }
@@ -364,6 +372,8 @@
   border: 1px solid transparent;
   border-radius: 8px;
   cursor: pointer;
+  /* 卡片内未显式设字号的元素（如收藏按钮）继承卡片专属比例 */
+  font-size: calc(13px * var(--pb-card-font-scale));
 }
 
 .pb-card:hover {
@@ -405,7 +415,7 @@
   align-items: center;
   justify-content: center;
   color: var(--pb-muted);
-  font-size: calc(28px * var(--pb-font-scale));
+  font-size: calc(28px * var(--pb-card-font-scale));
   font-weight: 600;
 }
 
@@ -426,7 +436,7 @@
   border-radius: 50%;
   background: var(--pb-accent-soft);
   color: var(--pb-accent-text);
-  font-size: calc(22px * var(--pb-font-scale));
+  font-size: calc(22px * var(--pb-card-font-scale));
   font-weight: 600;
   user-select: none;
 }
@@ -455,7 +465,7 @@
 .pb-card-negative {
   margin-top: 2px;
   color: var(--pb-negative);
-  font-size: calc(13px * var(--pb-font-scale));
+  font-size: calc(13px * var(--pb-card-font-scale));
   line-height: 1.35;
   word-break: break-all;
   display: -webkit-box;
@@ -466,7 +476,7 @@
 
 .pb-card-title {
   font-weight: 600;
-  font-size: calc(15px * var(--pb-font-scale));
+  font-size: calc(15px * var(--pb-card-font-scale));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -474,7 +484,7 @@
 
 .pb-card-content {
   color: var(--pb-muted);
-  font-size: calc(13px * var(--pb-font-scale));
+  font-size: calc(13px * var(--pb-card-font-scale));
   line-height: 1.35;
   min-height: calc(1.35em * 6);
   word-break: break-all;
@@ -499,6 +509,7 @@
 
 .pb-card-actions .pb-btn {
   padding: 3px 8px;
+  /* 操作按钮跟随全局比例（特大档位下与“大”一致，保持 1.4 倍） */
   font-size: calc(13px * var(--pb-font-scale));
 }
 
@@ -1129,6 +1140,9 @@
 .pb-card-tags .pb-chip {
   flex-shrink: 0;
   max-width: none;
+  /* 卡片内标签用卡片专属比例，行高随字号等比缩放（12px 时约等于原 17px） */
+  font-size: calc(12px * var(--pb-card-font-scale));
+  line-height: 1.42;
 }
 
 .pb-tag-edit {

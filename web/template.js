@@ -143,6 +143,7 @@ export const PANEL_HTML = `
             <button class="pb-seg-btn pb-font-default" type="button">默认</button>
             <button class="pb-seg-btn pb-font-md" type="button">中</button>
             <button class="pb-seg-btn pb-font-lg" type="button">大</button>
+            <button class="pb-seg-btn pb-font-xl" type="button">特大</button>
           </div>
         </div>
         <div class="pb-settings-row">
@@ -282,6 +283,7 @@ export function queryElements(root) {
     fontDefault: root.querySelector(".pb-font-default"),
     fontMd: root.querySelector(".pb-font-md"),
     fontLg: root.querySelector(".pb-font-lg"),
+    fontXl: root.querySelector(".pb-font-xl"),
     ratio11: root.querySelector(".pb-ratio-11"),
     ratio43: root.querySelector(".pb-ratio-43"),
     ratio32: root.querySelector(".pb-ratio-32"),

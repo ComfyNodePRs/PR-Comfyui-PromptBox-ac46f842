@@ -521,6 +521,7 @@ export function createEditor(ctx) {
     els.fontDefault.classList.toggle("pb-seg-btn-active", current === "default");
     els.fontMd.classList.toggle("pb-seg-btn-active", current === "md");
     els.fontLg.classList.toggle("pb-seg-btn-active", current === "lg");
+    els.fontXl.classList.toggle("pb-seg-btn-active", current === "xl");
   }
 
   function syncThumbButtons() {
@@ -641,6 +642,7 @@ export function createEditor(ctx) {
       [els.fontDefault, "default"],
       [els.fontMd, "md"],
       [els.fontLg, "lg"],
+      [els.fontXl, "xl"],
     ]) {
       button.addEventListener("click", () => {
         ctx.applyFontSize(value);
