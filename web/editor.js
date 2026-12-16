@@ -789,6 +789,12 @@ export function createEditor(ctx) {
     els.autoThumbOff.classList.toggle("pb-seg-btn-active", !on);
   }
 
+  function syncLoraButtons() {
+    const current = ctx.state.loraPosition || "开头";
+    els.loraStart.classList.toggle("pb-seg-btn-active", current === "开头");
+    els.loraEnd.classList.toggle("pb-seg-btn-active", current === "结尾");
+  }
+
   function switchSettingsTab(tab) {
     const isStats = tab === "stats";
     els.statsTitle.textContent = isStats ? "统计" : "设置";
@@ -800,6 +806,7 @@ export function createEditor(ctx) {
     syncFontButtons();
     syncThumbButtons();
     syncAutoThumbButtons();
+    syncLoraButtons();
     showStatsMessage("");
   }
 
@@ -920,6 +927,16 @@ export function createEditor(ctx) {
       button.addEventListener("click", () => {
         ctx.applyAutoThumb(value);
         syncAutoThumbButtons();
+      });
+    }
+
+    for (const [button, value] of [
+      [els.loraStart, "开头"],
+      [els.loraEnd, "结尾"],
+    ]) {
+      button.addEventListener("click", () => {
+        ctx.applyLoraPosition(value);
+        syncLoraButtons();
       });
     }
     els.confirmCancel.addEventListener("click", () => closeConfirm(false));

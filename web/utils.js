@@ -18,6 +18,8 @@ export const THUMB_RATIO_KEY = "promptbox_thumb_ratio";
 
 export const AUTO_THUMB_KEY = "promptbox_auto_thumb";
 
+export const LORA_POSITION_KEY = "promptbox_lora_position";
+
 const CSS_HREF = new URL("./prompt_box.css", import.meta.url).href;
 
 export function ensureStyles() {

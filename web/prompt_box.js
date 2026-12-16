@@ -14,6 +14,7 @@ import { PANEL_HTML, queryElements } from "./template.js";
 import {
   DEFAULT_SORT,
   FONT_SIZE_KEY,
+  LORA_POSITION_KEY,
   SORT_KEY,
   SORT_OPTIONS,
   THUMB_RATIO_KEY,
@@ -81,15 +82,18 @@ function setupNode(node) {
   const textWidget = node.widgets?.find((w) => w.name === "prompt_text");
   const idWidget = node.widgets?.find((w) => w.name === "selected_id");
   const negativeTextWidget = node.widgets?.find((w) => w.name === "negative_text");
+  const loraPositionWidget = node.widgets?.find((w) => w.name === "lora_position");
   hideWidget(textWidget);
   hideWidget(idWidget);
   hideWidget(negativeTextWidget);
+  hideWidget(loraPositionWidget);
 
   const savedSort = window.localStorage.getItem(SORT_KEY);
   const savedFontSize = window.localStorage.getItem(FONT_SIZE_KEY) || "default";
   const savedThumbRatio = window.localStorage.getItem(THUMB_RATIO_KEY) || "1:1";
   // 默认开启：未显式设置过（null）视为开
   const savedAutoThumb = window.localStorage.getItem(AUTO_THUMB_KEY);
+  const savedLoraPosition = window.localStorage.getItem(LORA_POSITION_KEY) || "开头";
 
   const state = {
     keyword: "",
@@ -125,6 +129,9 @@ function setupNode(node) {
       ? savedThumbRatio
       : "1:1",
     autoThumb: savedAutoThumb === null ? true : savedAutoThumb === "1",
+    loraPosition: ["开头", "结尾"].includes(savedLoraPosition)
+      ? savedLoraPosition
+      : "开头",
   };
 
   const root = document.createElement("div");
@@ -170,6 +177,14 @@ function setupNode(node) {
     window.localStorage.setItem(AUTO_THUMB_KEY, state.autoThumb ? "1" : "0");
   }
 
+  function applyLoraPosition(value) {
+    const position = value === "结尾" ? "结尾" : "开头";
+    state.loraPosition = position;
+    window.localStorage.setItem(LORA_POSITION_KEY, position);
+    // 位置通过隐藏控件传给后端节点执行时拼接
+    if (loraPositionWidget) loraPositionWidget.value = position;
+  }
+
   // 设置存在 localStorage 且按节点实例读入：一个节点改了设置，其余节点
   // 随共享布局轮询（800ms）跟随，无需刷新页面
   function syncSettingsFromStorage() {
@@ -180,10 +195,13 @@ function setupNode(node) {
     const auto = window.localStorage.getItem(AUTO_THUMB_KEY);
     const autoThumb = auto === null ? true : auto === "1";
     if (autoThumb !== state.autoThumb) state.autoThumb = autoThumb;
+    const lora = window.localStorage.getItem(LORA_POSITION_KEY) || "开头";
+    if (lora !== state.loraPosition) applyLoraPosition(lora);
   }
 
   applyFontSize(state.fontSize);
   applyThumbRatio(state.thumbRatio);
+  applyLoraPosition(state.loraPosition);
 
   const ctx = { state, els, root };
   const renderer = createRenderer(ctx);
@@ -197,6 +215,7 @@ function setupNode(node) {
     applyFontSize,
     applyThumbRatio,
     applyAutoThumb,
+    applyLoraPosition,
   });
 
   // 观察列表宽度：拖动节点改变宽度时动态重排标签，
