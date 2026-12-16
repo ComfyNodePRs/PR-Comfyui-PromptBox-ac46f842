@@ -59,7 +59,7 @@ class PromptBox:
     # 以列表方式接收输入：上游输出多个字符串时，全部拿到后统一拼接
     INPUT_IS_LIST = True
     RETURN_TYPES = ("STRING", "STRING")
-    RETURN_NAMES = ("prompt", "negative_prompt")
+    RETURN_NAMES = ("正向提示词", "负向提示词")
     FUNCTION = "provide_prompt"
     CATEGORY = "PromptBox"
     DESCRIPTION = "在节点内保存、分类、预览并输出正向与负向提示词。"
