@@ -827,6 +827,12 @@
   color: #ffffff;
 }
 
+/* 开关类按钮的「关」选中态用中性灰，高亮蓝只留给「开」 */
+.pb-seg-btn.pb-seg-btn-active.pb-seg-btn-neutral {
+  background: var(--pb-btn-hover-bg);
+  color: var(--pb-text);
+}
+
 .pb-stats {
   z-index: 12;
 }

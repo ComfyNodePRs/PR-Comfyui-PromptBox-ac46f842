@@ -575,6 +575,33 @@ def update_prompt(
         conn.close()
 
 
+def set_prompt_thumbnail(prompt_id: int, thumbnail: str) -> dict | None:
+    """只更新缩略图字段（生成图自动回填用），不触碰 updated_at 以免打乱列表排序。"""
+    init_db()
+
+    thumbnail = (thumbnail or "").strip()[:2048]
+    conn = _connect()
+    try:
+        cursor = conn.execute(
+            "UPDATE prompts SET thumbnail = ? WHERE id = ?",
+            (thumbnail, prompt_id),
+        )
+        if not cursor.rowcount:
+            return None
+        conn.commit()
+        row = conn.execute(
+            "SELECT p.*, g.name AS group_name "
+            "FROM prompts p LEFT JOIN prompt_groups g ON g.id = p.group_id "
+            "WHERE p.id = ?",
+            (prompt_id,),
+        ).fetchone()
+        item = _row_to_dict(row)
+        _attach_tags(conn, [item])
+        return item
+    finally:
+        conn.close()
+
+
 def set_prompt_favorite(prompt_id: int, favorite: bool) -> dict | None:
     init_db()
 

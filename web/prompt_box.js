@@ -1,9 +1,12 @@
 import { app } from "../../scripts/app.js";
+import { api as comfyApi } from "../../scripts/api.js";
 import {
   getCategories,
   getGroups,
   getTags,
   listPrompts,
+  setPromptThumbnail,
+  uploadImage,
 } from "./api.js";
 import { createEditor } from "./editor.js";
 import { createRenderer } from "./render.js";
@@ -14,6 +17,7 @@ import {
   SORT_KEY,
   SORT_OPTIONS,
   THUMB_RATIO_KEY,
+  AUTO_THUMB_KEY,
   ensureStyles,
   hideWidget,
 } from "./utils.js";
@@ -84,6 +88,8 @@ function setupNode(node) {
   const savedSort = window.localStorage.getItem(SORT_KEY);
   const savedFontSize = window.localStorage.getItem(FONT_SIZE_KEY) || "default";
   const savedThumbRatio = window.localStorage.getItem(THUMB_RATIO_KEY) || "1:1";
+  // 默认开启：未显式设置过（null）视为开
+  const savedAutoThumb = window.localStorage.getItem(AUTO_THUMB_KEY);
 
   const state = {
     keyword: "",
@@ -114,6 +120,7 @@ function setupNode(node) {
     thumbRatio: ["1:1", "4:3", "3:2"].includes(savedThumbRatio)
       ? savedThumbRatio
       : "1:1",
+    autoThumb: savedAutoThumb === null ? true : savedAutoThumb === "1",
   };
 
   const root = document.createElement("div");
@@ -153,6 +160,11 @@ function setupNode(node) {
     scheduleTagRelayout();
   }
 
+  function applyAutoThumb(value) {
+    state.autoThumb = Boolean(value);
+    window.localStorage.setItem(AUTO_THUMB_KEY, state.autoThumb ? "1" : "0");
+  }
+
   applyFontSize(state.fontSize);
   applyThumbRatio(state.thumbRatio);
 
@@ -167,6 +179,7 @@ function setupNode(node) {
     locateSelected,
     applyFontSize,
     applyThumbRatio,
+    applyAutoThumb,
   });
 
   // 观察列表宽度：拖动节点改变宽度时动态重排标签，
@@ -287,6 +300,72 @@ function setupNode(node) {
     card.classList.add("pb-locate");
     window.setTimeout(() => card.classList.remove("pb-locate"), 1200);
   }
+
+  // ---- 生成图自动回填缩略图 ----
+  // 监听 ComfyUI 的 executed 事件：一批图生成完后，若当前选中的提示词没有缩略图，
+  // 抓第一张生成图走既有上传流程（压缩后存入缩略图目录）再回填
+  const handledPromptIds = new Set();
+  let autoThumbRunning = false;
+
+  async function backfillThumbnail(images) {
+    if (autoThumbRunning) return;
+    const targetId = Number(state.selectedId) || 0;
+    if (!targetId) return;
+    // 本地列表里找不到（被筛选条件排除）时无法判断它有没有缩略图，保守跳过
+    const prompt = state.prompts.find((item) => Number(item.id) === targetId);
+    if (!prompt || String(prompt.thumbnail || "").trim()) return;
+
+    const info = images.find((item) => item && item.filename);
+    if (!info) return;
+
+    autoThumbRunning = true;
+    try {
+      const params = new URLSearchParams({
+        filename: info.filename,
+        subfolder: info.subfolder || "",
+        type: info.type || "output",
+      });
+      const response = await comfyApi.fetchApi(`/view?${params}`);
+      if (!response.ok) return;
+      const blob = await response.blob();
+      const file = new File([blob], info.filename, {
+        type: blob.type || "image/png",
+      });
+      const result = await uploadImage(file);
+      const url = String(result?.url || "").trim();
+      if (!url) return;
+      // 异步等待期间用户可能已手动设置了缩略图，回填前再确认一次
+      if (String(prompt.thumbnail || "").trim()) return;
+
+      const updated = await setPromptThumbnail(targetId, url);
+      prompt.thumbnail = updated?.prompt?.thumbnail || url;
+      ctx.renderList();
+    } catch {
+      // 自动回填失败静默处理，不打断生成流程
+    } finally {
+      autoThumbRunning = false;
+    }
+  }
+
+  function onExecuted(event) {
+    if (!state.autoThumb) return;
+    // 节点被禁用或旁路时，其选中的提示词并未参与本次生成，不回填
+    if (DISABLED_MODES.has(Number(node.mode) || 0)) return;
+    const detail = event?.detail;
+    const images = detail?.output?.images;
+    if (!Array.isArray(images) || !images.length) return;
+    // 同一次队列运行里多个保存节点会各发一次 executed，按 prompt_id 只处理首次
+    const promptId = detail.prompt_id;
+    if (promptId) {
+      if (handledPromptIds.has(promptId)) return;
+      // 集合定期修剪，避免长时间运行无限增长
+      if (handledPromptIds.size > 50) handledPromptIds.clear();
+      handledPromptIds.add(promptId);
+    }
+    backfillThumbnail(images);
+  }
+
+  comfyApi.addEventListener("executed", onExecuted);
 
   // 节点被禁用（2）或旁路（4）时，面板跟随变暗
   const DISABLED_MODES = new Set([2, 4]);
@@ -590,6 +669,7 @@ function setupNode(node) {
 
   const originalOnRemoved = node.onRemoved;
   node.onRemoved = function () {
+    comfyApi.removeEventListener("executed", onExecuted);
     window.removeEventListener("wheel", handleWheelCapture, true);
     window.removeEventListener("pointerup", finishSearchExpand);
     window.removeEventListener("pointercancel", finishSearchExpand);

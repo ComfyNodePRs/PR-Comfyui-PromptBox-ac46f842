@@ -16,6 +16,8 @@ export const FONT_SIZE_KEY = "promptbox_font_size";
 
 export const THUMB_RATIO_KEY = "promptbox_thumb_ratio";
 
+export const AUTO_THUMB_KEY = "promptbox_auto_thumb";
+
 const CSS_HREF = new URL("./prompt_box.css", import.meta.url).href;
 
 export function ensureStyles() {

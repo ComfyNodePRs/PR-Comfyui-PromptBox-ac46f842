@@ -69,6 +69,10 @@ export function setPromptFavorite(id, favorite) {
   return jsonRequest(`${API_BASE}/prompts/${id}/favorite`, "PUT", { favorite });
 }
 
+export function setPromptThumbnail(id, thumbnail) {
+  return jsonRequest(`${API_BASE}/prompts/${id}/thumbnail`, "PUT", { thumbnail });
+}
+
 export function deletePrompt(id) {
   return requestJson(`${API_BASE}/prompts/${id}`, { method: "DELETE" });
 }

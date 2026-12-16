@@ -156,6 +156,16 @@ export const PANEL_HTML = `
             <button class="pb-seg-btn pb-ratio-32" type="button">3:2</button>
           </div>
         </div>
+        <div class="pb-settings-row">
+          <div class="pb-settings-info">
+            <span class="pb-settings-label">生成图自动回填缩略图</span>
+            <span class="pb-settings-desc">当前提示词没有缩略图时，自动用新生成的图片作为其缩略图</span>
+          </div>
+          <div class="pb-seg">
+            <button class="pb-seg-btn pb-seg-btn-neutral pb-auto-thumb-off" type="button">关</button>
+            <button class="pb-seg-btn pb-auto-thumb-on" type="button">开</button>
+          </div>
+        </div>
       </div>
       <div class="pb-stats-body pb-tab-panel" hidden>
         <div class="pb-stat-grid">
@@ -275,6 +285,8 @@ export function queryElements(root) {
     ratio11: root.querySelector(".pb-ratio-11"),
     ratio43: root.querySelector(".pb-ratio-43"),
     ratio32: root.querySelector(".pb-ratio-32"),
+    autoThumbOn: root.querySelector(".pb-auto-thumb-on"),
+    autoThumbOff: root.querySelector(".pb-auto-thumb-off"),
     confirm: root.querySelector(".pb-confirm"),
     confirmMessage: root.querySelector(".pb-confirm-message"),
     confirmOk: root.querySelector(".pb-confirm-ok"),

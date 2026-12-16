@@ -238,7 +238,7 @@ export function createEditor(ctx) {
     }
     els.inputPositive.value = content;
     els.inputNegative.value = negative;
-    ctx.setStatus("已从图片读取内嵌提示词", true);
+    ctx.setStatus("");
     return true;
   }
 
@@ -530,6 +530,12 @@ export function createEditor(ctx) {
     els.ratio32.classList.toggle("pb-seg-btn-active", current === "3:2");
   }
 
+  function syncAutoThumbButtons() {
+    const on = Boolean(ctx.state.autoThumb);
+    els.autoThumbOn.classList.toggle("pb-seg-btn-active", on);
+    els.autoThumbOff.classList.toggle("pb-seg-btn-active", !on);
+  }
+
   function switchSettingsTab(tab) {
     const isStats = tab === "stats";
     els.statsTitle.textContent = isStats ? "统计" : "设置";
@@ -540,6 +546,7 @@ export function createEditor(ctx) {
     els.statsClean.hidden = !isStats;
     syncFontButtons();
     syncThumbButtons();
+    syncAutoThumbButtons();
     showStatsMessage("");
   }
 
@@ -649,6 +656,16 @@ export function createEditor(ctx) {
       button.addEventListener("click", () => {
         ctx.applyThumbRatio(value);
         syncThumbButtons();
+      });
+    }
+
+    for (const [button, value] of [
+      [els.autoThumbOn, true],
+      [els.autoThumbOff, false],
+    ]) {
+      button.addEventListener("click", () => {
+        ctx.applyAutoThumb(value);
+        syncAutoThumbButtons();
       });
     }
     els.confirmCancel.addEventListener("click", () => closeConfirm(false));
