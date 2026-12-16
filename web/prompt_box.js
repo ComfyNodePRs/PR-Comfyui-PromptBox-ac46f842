@@ -293,10 +293,13 @@ function setupNode(node) {
 
     const listRect = els.list.getBoundingClientRect();
     const cardRect = card.getBoundingClientRect();
+    // rect 是屏幕像素，随画布缩放失真；scrollTop 是布局像素。
+    // 用 offsetHeight（不受 transform 影响）反推缩放比做校正，否则缩放级别下要点多次才能收敛到位
+    const scale =
+      (els.list.offsetHeight && listRect.height / els.list.offsetHeight) || 1;
+    const delta = (cardRect.top - listRect.top) / scale;
     els.list.scrollTop +=
-      cardRect.top -
-      listRect.top -
-      (els.list.clientHeight - cardRect.height) / 2;
+      delta - (els.list.clientHeight - card.offsetHeight) / 2;
 
     card.classList.add("pb-locate");
     window.setTimeout(() => card.classList.remove("pb-locate"), 1200);
