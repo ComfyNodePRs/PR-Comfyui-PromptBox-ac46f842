@@ -113,7 +113,11 @@ function setupNode(node) {
     groupThumbUrl: "",
     mergeTargetId: null,
     editingTags: [],
+    editingVariants: [],
+    editingVariantIndex: 0,
     previewPrompt: null,
+    previewVariants: [],
+    previewVariantIndex: 0,
     fontSize: ["default", "md", "lg", "xl"].includes(savedFontSize)
       ? savedFontSize
       : "default",

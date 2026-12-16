@@ -72,6 +72,14 @@ export const PANEL_HTML = `
         </label>
         <div class="pb-tag-chips"></div>
       </div>
+      <div class="pb-variant-bar">
+        <div class="pb-variant-tabs"></div>
+        <button class="pb-btn pb-variant-add" type="button" title="添加一个提示词子项">+ 子项</button>
+      </div>
+      <label class="pb-field">
+        <span>子标题</span>
+        <input class="pb-input-subtitle" type="text" placeholder="当前子项的标题（可空）…" />
+      </label>
       <label class="pb-field">
         <span>正向提示词<span class="pb-required">*</span></span>
         <textarea class="pb-input-content pb-input-positive" rows="4" placeholder="填写正向提示词…"></textarea>
@@ -210,6 +218,9 @@ export const PANEL_HTML = `
       </div>
       <div class="pb-editor-body">
         <div class="pb-preview-tags"></div>
+        <div class="pb-variant-bar pb-preview-variant-bar">
+          <div class="pb-variant-tabs pb-preview-variant-tabs"></div>
+        </div>
         <div class="pb-field">
           <div class="pb-preview-field-head">
             <span>正向提示词<span class="pb-required">*</span></span>
@@ -263,6 +274,9 @@ export function queryElements(root) {
     inputGroup: root.querySelector(".pb-input-group"),
     tagChips: root.querySelector(".pb-tag-chips"),
     inputTags: root.querySelector(".pb-input-tags"),
+    variantTabs: root.querySelector(".pb-variant-tabs"),
+    variantAdd: root.querySelector(".pb-variant-add"),
+    inputSubtitle: root.querySelector(".pb-input-subtitle"),
     inputThumbUrl: root.querySelector(".pb-input-thumb-url"),
     inputThumbFile: root.querySelector(".pb-input-thumb-file"),
     thumbEdit: root.querySelector(".pb-thumb-edit"),
@@ -315,6 +329,8 @@ export function queryElements(root) {
     statsGroupsList: root.querySelector(".pb-stats-groups-list"),
     statsTagsList: root.querySelector(".pb-stats-tags-list"),
     previewTags: root.querySelector(".pb-preview-tags"),
+    previewVariantBar: root.querySelector(".pb-preview-variant-bar"),
+    previewVariantTabs: root.querySelector(".pb-preview-variant-tabs"),
     preview: root.querySelector(".pb-preview"),
     previewTitle: root.querySelector(".pb-preview-title"),
     previewPositive: root.querySelector(".pb-preview-positive"),

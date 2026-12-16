@@ -16,6 +16,7 @@ from . import storage
 from .prompt_extract import extract_prompt
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_VARIANTS = 20
 TARGET_SHORT_SIDE = 512
 ALLOWED_THUMB_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -63,18 +64,45 @@ def _write_bytes(path: str, data: bytes) -> None:
 
 def _parse_prompt_payload(
     data: dict,
-) -> tuple[str, str, str, str, str, str, list[str]] | None:
-    content = str(data.get("content") or "").strip()
-    negative_content = str(data.get("negative_content") or "").strip()
-    if not content:
+) -> tuple[str, str, str, list[str], list[tuple[str, str, str, str]]] | None:
+    """解析卡片 payload：标题/分类/分组/标签共享，子项携带子标题/正/负向/缩略图。"""
+    variants: list[tuple[str, str, str, str]] = []
+    raw_variants = data.get("variants")
+    if isinstance(raw_variants, list):
+        for raw in raw_variants:
+            if not isinstance(raw, dict):
+                continue
+            variants.append(
+                (
+                    str(raw.get("content") or "").strip(),
+                    str(raw.get("negative_content") or "").strip(),
+                    str(raw.get("thumbnail") or "").strip()[:2048],
+                    str(raw.get("subtitle") or "").strip()[:128],
+                )
+            )
+            if len(variants) >= MAX_VARIANTS:
+                break
+    else:
+        # 兼容旧调用方（无 variants 字段）：单条正/负向视为唯一子项
+        legacy_content = str(data.get("content") or "").strip()
+        if legacy_content:
+            variants.append(
+                (
+                    legacy_content,
+                    str(data.get("negative_content") or "").strip(),
+                    str(data.get("thumbnail") or "").strip()[:2048],
+                    "",
+                )
+            )
+
+    if not variants or any(not content for content, _, _, _ in variants):
         return None
 
     title = str(data.get("title") or "").strip()
     if not title:
-        title = (content or negative_content)[:24]
+        title = variants[0][0][:24]
 
     category = str(data.get("category") or "").strip() or storage.DEFAULT_CATEGORY
-    thumbnail = str(data.get("thumbnail") or "").strip()[:2048]
     group_name = str(data.get("group_name") or "").strip()[:64]
 
     raw_tags = data.get("tags") or []
@@ -83,7 +111,7 @@ def _parse_prompt_payload(
     tags = [str(tag or "").strip()[:32] for tag in raw_tags]
     tags = [tag for tag in tags if tag]
 
-    return title, content, negative_content, category, thumbnail, group_name, tags
+    return title, category, group_name, tags, variants
 
 
 @routes.get("/prompt_box/prompts")
@@ -108,6 +136,46 @@ async def list_prompts(request: web.Request) -> web.Response:
 @routes.get("/prompt_box/tags")
 async def list_tags(request: web.Request) -> web.Response:
     return web.json_response({"tags": storage.list_tags()})
+
+
+@routes.get("/prompt_box/prompts/{prompt_id}")
+async def get_prompt_detail(request: web.Request) -> web.Response:
+    try:
+        prompt_id = int(request.match_info["prompt_id"])
+    except (KeyError, ValueError):
+        return _error("无效的提示词 ID")
+
+    item = storage.get_prompt(prompt_id)
+    if item is None:
+        return _error("提示词不存在", status=404)
+
+    return web.json_response({"prompt": item})
+
+
+@routes.put("/prompt_box/prompts/{prompt_id}/active")
+async def set_prompt_active(request: web.Request) -> web.Response:
+    try:
+        prompt_id = int(request.match_info["prompt_id"])
+    except (KeyError, ValueError):
+        return _error("无效的提示词 ID")
+
+    try:
+        data = await request.json()
+    except Exception:
+        return _error("请求体必须是 JSON")
+
+    try:
+        index = int(data.get("index"))
+    except (TypeError, ValueError):
+        return _error("无效的子项序号")
+
+    status, item = storage.set_prompt_active_index(prompt_id, index)
+    if status == "missing":
+        return _error("提示词不存在", status=404)
+    if status == "invalid":
+        return _error("无效的子项序号", status=400)
+
+    return web.json_response({"prompt": item})
 
 
 @routes.post("/prompt_box/prompts")

@@ -1,5 +1,5 @@
 // 列表与筛选渲染
-import { setPromptFavorite } from "./api.js";
+import { setPromptActive, setPromptFavorite } from "./api.js";
 import {
   DEFAULT_CATEGORY,
   DEFAULT_SORT,
@@ -412,6 +412,7 @@ export function createRenderer(ctx) {
   function promptSignature(prompt) {
     return JSON.stringify([
       prompt.title,
+      prompt.subtitle,
       prompt.content,
       prompt.negative_content,
       prompt.thumbnail,
@@ -420,6 +421,9 @@ export function createRenderer(ctx) {
       prompt.category,
       prompt.group_name,
       prompt.tags,
+      prompt.variant_count || 1,
+      prompt.active_index || 0,
+      prompt.variant_subtitles,
     ]);
   }
 
@@ -458,6 +462,95 @@ export function createRenderer(ctx) {
     }
   }
 
+  // 卡片上的子项下拉选择器，直接显示当前子标题；单子项卡片不显示
+  function buildVariantSwitch(prompt) {
+    const count = prompt.variant_count || 1;
+    if (count <= 1) return null;
+    const active = prompt.active_index || 0;
+    const subtitles = String(prompt.variant_subtitles || "").split("\x01");
+    const labelOf = (i) => (subtitles[i] || "").trim() || `子项 ${i + 1}`;
+
+    const wrap = document.createElement("div");
+    wrap.className = "pb-variant-select";
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pb-variant-select-btn";
+    btn.title = "选择子项";
+
+    const label = document.createElement("span");
+    label.className = "pb-variant-select-label";
+    label.textContent = labelOf(active);
+
+    const arrow = document.createElement("span");
+    arrow.className = "pb-filter-arrow";
+    arrow.textContent = "▾";
+    btn.append(label, arrow);
+
+    const menu = document.createElement("div");
+    menu.className = "pb-variant-menu";
+    menu.hidden = true;
+    for (let i = 0; i < count; i++) {
+      const item = document.createElement("div");
+      item.className = "pb-filter-item";
+      if (i === active) item.classList.add("pb-filter-item-active");
+      item.textContent = labelOf(i);
+      item.title = labelOf(i);
+      item.addEventListener("click", (event) => {
+        event.stopPropagation();
+        close();
+        if (i !== (prompt.active_index || 0)) switchActiveVariant(prompt, i);
+      });
+      menu.appendChild(item);
+    }
+
+    const close = () => {
+      menu.hidden = true;
+      document.removeEventListener("click", onDocClick, true);
+    };
+    function onDocClick(event) {
+      // 卡片重渲染后 wrap 可能已脱离文档，顺手移除监听防泄漏
+      if (!wrap.isConnected || !wrap.contains(event.target)) close();
+    }
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (menu.hidden) {
+        menu.hidden = false;
+        document.addEventListener("click", onDocClick, true);
+      } else {
+        close();
+      }
+    });
+
+    wrap.append(btn, menu);
+    return wrap;
+  }
+
+  // 切换激活子项：持久化到库，选中项同步刷新节点输出
+  async function switchActiveVariant(prompt, index) {
+    if (index === (prompt.active_index || 0)) return;
+    try {
+      const result = await setPromptActive(prompt.id, index);
+      const updated = result.prompt;
+      if (!updated) return;
+      // 就地更新列表数据（位置不变，保持滚动与展开状态）
+      Object.assign(prompt, {
+        active_index: updated.active_index,
+        subtitle: updated.subtitle,
+        content: updated.content,
+        negative_content: updated.negative_content,
+        thumbnail: updated.thumbnail,
+        variant_count: updated.variant_count,
+      });
+      if (Number(state.selectedId) === Number(prompt.id)) {
+        ctx.applySelection(prompt.id, updated.content, updated.negative_content);
+      }
+      renderList();
+    } catch (error) {
+      ctx.setStatus(error.message);
+    }
+  }
+
   function buildCard(prompt) {
     const card = document.createElement("div");
     card.className = "pb-card";
@@ -479,6 +572,9 @@ export function createRenderer(ctx) {
     title.className = "pb-card-title";
     title.textContent = prompt.title || "(无标题)";
     titleRow.appendChild(title);
+
+    const variantSwitch = buildVariantSwitch(prompt);
+    if (variantSwitch) titleRow.appendChild(variantSwitch);
 
     const favorite = Boolean(prompt.favorite);
     const favBtn = document.createElement("button");

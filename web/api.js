@@ -57,6 +57,10 @@ export function getStats() {
   return requestJson(`${API_BASE}/stats`);
 }
 
+export function getPrompt(id) {
+  return requestJson(`${API_BASE}/prompts/${id}`);
+}
+
 export function createPrompt(payload) {
   return jsonRequest(`${API_BASE}/prompts`, "POST", payload);
 }
@@ -71,6 +75,10 @@ export function setPromptFavorite(id, favorite) {
 
 export function setPromptThumbnail(id, thumbnail) {
   return jsonRequest(`${API_BASE}/prompts/${id}/thumbnail`, "PUT", { thumbnail });
+}
+
+export function setPromptActive(id, index) {
+  return jsonRequest(`${API_BASE}/prompts/${id}/active`, "PUT", { index });
 }
 
 export function deletePrompt(id) {

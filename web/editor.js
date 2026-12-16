@@ -4,6 +4,7 @@ import {
   createPrompt,
   deleteGroup,
   deletePrompt,
+  getPrompt,
   getStats,
   mergeGroup,
   updateGroup,
@@ -131,6 +132,113 @@ export function createEditor(ctx) {
     container.appendChild(img);
   }
 
+  // ---- 子项：一张卡片内的多组「子标题+正向+负向+缩略图」，共享标题/分类/分组/标签 ----
+  const MAX_VARIANTS = 20;
+
+  // 把输入区当前内容写回正在编辑的子项（切 tab / 保存前调用）
+  function flushVariantEdit() {
+    const variant = state.editingVariants[state.editingVariantIndex];
+    if (!variant) return;
+    variant.subtitle = els.inputSubtitle.value;
+    variant.content = els.inputPositive.value;
+    variant.negative = els.inputNegative.value;
+    variant.thumbnail = state.thumbUrl;
+  }
+
+  function loadVariantEdit() {
+    const variant = state.editingVariants[state.editingVariantIndex];
+    els.inputSubtitle.value = variant?.subtitle || "";
+    els.inputPositive.value = variant?.content || "";
+    els.inputNegative.value = variant?.negative || "";
+    state.thumbUrl = variant?.thumbnail || "";
+    els.inputThumbUrl.value = state.thumbUrl;
+    els.inputThumbFile.value = "";
+    renderThumbPreview();
+  }
+
+  // 子项标签文字：有子标题显示子标题，否则退化为序号
+  function variantTabLabel(variant, index) {
+    return (variant.subtitle || "").trim() || String(index + 1);
+  }
+
+  function variantTabTitle(variant, index) {
+    const subtitle = (variant.subtitle || "").trim();
+    const snippet = (variant.content || "").trim().slice(0, 50);
+    if (subtitle && snippet) return `${subtitle}\n${snippet}`;
+    return subtitle || snippet || `子项 ${index + 1}`;
+  }
+
+  function renderVariantTabs() {
+    els.variantTabs.innerHTML = "";
+    state.editingVariants.forEach((variant, index) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "pb-variant-tab";
+      if (index === state.editingVariantIndex) {
+        tab.classList.add("pb-variant-tab-active");
+      }
+      const tabLabel = document.createElement("span");
+      tabLabel.className = "pb-variant-tab-label";
+      tabLabel.textContent = variantTabLabel(variant, index);
+      tab.appendChild(tabLabel);
+      tab.title = variantTabTitle(variant, index);
+      tab.addEventListener("click", () => switchVariant(index));
+      // 只剩一个子项时不可删
+      if (state.editingVariants.length > 1) {
+        const close = document.createElement("span");
+        close.className = "pb-variant-tab-close";
+        close.textContent = "×";
+        close.title = "删除此子项";
+        close.addEventListener("click", (event) => {
+          event.stopPropagation();
+          removeVariant(index);
+        });
+        tab.appendChild(close);
+      }
+      els.variantTabs.appendChild(tab);
+    });
+    els.variantAdd.hidden = state.editingVariants.length >= MAX_VARIANTS;
+  }
+
+  function switchVariant(index) {
+    if (index === state.editingVariantIndex) return;
+    flushVariantEdit();
+    state.editingVariantIndex = index;
+    loadVariantEdit();
+    renderVariantTabs();
+  }
+
+  function addVariant() {
+    if (state.editingVariants.length >= MAX_VARIANTS) return;
+    flushVariantEdit();
+    state.editingVariants.push({
+      subtitle: "",
+      content: "",
+      negative: "",
+      thumbnail: "",
+    });
+    state.editingVariantIndex = state.editingVariants.length - 1;
+    loadVariantEdit();
+    renderVariantTabs();
+    els.inputSubtitle.focus();
+  }
+
+  async function removeVariant(index) {
+    if (state.editingVariants.length <= 1) return;
+    const label = variantTabLabel(state.editingVariants[index], index);
+    const ok = await confirmDialog(`确定删除子项「${label}」？`, "删除");
+    if (!ok) return;
+    flushVariantEdit();
+    state.editingVariants.splice(index, 1);
+    if (state.editingVariantIndex > index) {
+      state.editingVariantIndex -= 1;
+    } else if (state.editingVariantIndex >= state.editingVariants.length) {
+      state.editingVariantIndex = state.editingVariants.length - 1;
+    }
+    loadVariantEdit();
+    renderVariantTabs();
+  }
+
   // ---- 提示词编辑器 ----
   function renderThumbPreview() {
     renderImagePreview(els.thumbPreview, state.thumbUrl, "缩略图预览");
@@ -145,9 +253,8 @@ export function createEditor(ctx) {
     renderThumbPreview();
   }
 
-  function openEditor(prompt) {
+  async function openEditor(prompt) {
     state.editingId = prompt ? prompt.id : null;
-    state.thumbUrl = prompt ? resolveThumb(prompt.thumbnail) : "";
     els.editorTitle.textContent = prompt ? "编辑提示词" : "新增提示词";
     els.inputTitle.value = prompt?.title || "";
     els.inputCategory.value = prompt?.category || "";
@@ -155,11 +262,37 @@ export function createEditor(ctx) {
     state.editingTags = [...(prompt?.tags || [])];
     els.inputTags.value = "";
     renderEditingTags();
-    els.inputPositive.value = prompt?.content || "";
-    els.inputNegative.value = prompt?.negative_content || "";
-    els.inputThumbUrl.value = state.thumbUrl;
-    els.inputThumbFile.value = "";
-    renderThumbPreview();
+
+    // 列表项只携带激活子项，编辑需要全量子项，拉详情；
+    // 拉取失败时中止打开——若用单子项兜底，保存会把其他子项覆盖掉
+    let detail = null;
+    if (prompt) {
+      try {
+        detail = (await getPrompt(prompt.id)).prompt;
+      } catch (error) {
+        ctx.setStatus(`加载失败：${error.message}`);
+        return;
+      }
+      if (!detail) {
+        ctx.setStatus("提示词不存在");
+        return;
+      }
+    }
+    const variants = detail?.variants?.length
+      ? detail.variants
+      : [{ subtitle: "", content: "", negative_content: "", thumbnail: "" }];
+    state.editingVariants = variants.map((item) => ({
+      subtitle: item.subtitle || "",
+      content: item.content || "",
+      negative: item.negative_content || "",
+      thumbnail: item.thumbnail || "",
+    }));
+    state.editingVariantIndex = Math.min(
+      Math.max(0, detail?.active_index || 0),
+      state.editingVariants.length - 1
+    );
+    renderVariantTabs();
+    loadVariantEdit();
     ctx.setStatus("");
     els.editor.hidden = false;
     els.inputPositive.focus();
@@ -170,15 +303,29 @@ export function createEditor(ctx) {
     state.editingId = null;
     state.thumbUrl = "";
     state.editingTags = [];
+    state.editingVariants = [];
+    state.editingVariantIndex = 0;
     renderEditingTags();
     ctx.setStatus("");
   }
 
   async function saveEditor() {
-    const positive = els.inputPositive.value.trim();
-    const negative = els.inputNegative.value.trim();
-    if (!positive) {
-      ctx.setStatus("正向提示词不能为空");
+    flushVariantEdit();
+    const variants = state.editingVariants.map((variant) => ({
+      subtitle: variant.subtitle.trim(),
+      content: variant.content.trim(),
+      negative_content: variant.negative.trim(),
+      thumbnail: variant.thumbnail,
+    }));
+    const emptyIndex = variants.findIndex((variant) => !variant.content);
+    if (emptyIndex >= 0) {
+      // 定位到缺内容的子项，让用户马上看到要补哪里
+      state.editingVariantIndex = emptyIndex;
+      loadVariantEdit();
+      renderVariantTabs();
+      ctx.setStatus(
+        `子项「${variantTabLabel(variants[emptyIndex], emptyIndex)}」的正向提示词不能为空`
+      );
       return;
     }
 
@@ -186,10 +333,8 @@ export function createEditor(ctx) {
       title: els.inputTitle.value.trim(),
       category: els.inputCategory.value.trim(),
       group_name: els.inputGroup.value.trim(),
-      content: positive,
-      negative_content: negative,
-      thumbnail: state.thumbUrl,
       tags: [...state.editingTags],
+      variants,
     };
 
     const editingId = state.editingId;
@@ -201,7 +346,7 @@ export function createEditor(ctx) {
         : await createPrompt(payload);
       const saved = result.prompt;
       if (saved) {
-        // 新增后自动选中该条目；编辑当前选中项时同步刷新输出
+        // 新增后自动选中该条目；编辑当前选中项时同步刷新输出（取激活子项内容）
         if (!editingId || state.selectedId === saved.id) {
           ctx.applySelection(saved.id, saved.content, saved.negative_content);
         }
@@ -392,22 +537,89 @@ export function createEditor(ctx) {
     els.previewMessage.classList.toggle("pb-error", Boolean(message) && isError);
   }
 
-  function openPreview(prompt) {
+  async function openPreview(prompt) {
     state.previewPrompt = prompt;
     els.previewTitle.textContent = prompt.title || "(无标题)";
     els.previewTags.innerHTML = "";
     for (const tag of prompt.tags || []) {
       els.previewTags.appendChild(buildTagChip(tag));
     }
-    els.previewPositive.value = prompt.content || "";
-    els.previewNegative.value = prompt.negative_content || "";
+
+    // 同编辑器：预览保存会全量覆盖子项，必须先拿到全量；失败则中止打开
+    let detail = null;
+    try {
+      detail = (await getPrompt(prompt.id)).prompt;
+    } catch (error) {
+      showPreviewMessage(`加载失败：${error.message}`, true);
+      return;
+    }
+    if (!detail?.variants?.length) {
+      showPreviewMessage("提示词不存在", true);
+      return;
+    }
+    state.previewVariants = detail.variants.map((item) => ({
+      subtitle: item.subtitle || "",
+      content: item.content || "",
+      negative: item.negative_content || "",
+      thumbnail: item.thumbnail || "",
+    }));
+    state.previewVariantIndex = Math.min(
+      Math.max(0, detail.active_index || 0),
+      state.previewVariants.length - 1
+    );
+    renderPreviewVariantTabs();
+    loadPreviewVariant();
     showPreviewMessage("");
     els.preview.hidden = false;
+  }
+
+  function renderPreviewVariantTabs() {
+    // 只有一个子项时不显示标签页，减少视觉噪音
+    els.previewVariantBar.hidden = state.previewVariants.length <= 1;
+    els.previewVariantTabs.innerHTML = "";
+    state.previewVariants.forEach((variant, index) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "pb-variant-tab";
+      if (index === state.previewVariantIndex) {
+        tab.classList.add("pb-variant-tab-active");
+      }
+      const tabLabel = document.createElement("span");
+      tabLabel.className = "pb-variant-tab-label";
+      tabLabel.textContent = variantTabLabel(variant, index);
+      tab.appendChild(tabLabel);
+      tab.title = variantTabTitle(variant, index);
+      tab.addEventListener("click", () => switchPreviewVariant(index));
+      els.previewVariantTabs.appendChild(tab);
+    });
+  }
+
+  function flushPreviewVariant() {
+    const variant = state.previewVariants[state.previewVariantIndex];
+    if (!variant) return;
+    variant.content = els.previewPositive.value;
+    variant.negative = els.previewNegative.value;
+  }
+
+  function loadPreviewVariant() {
+    const variant = state.previewVariants[state.previewVariantIndex];
+    els.previewPositive.value = variant?.content || "";
+    els.previewNegative.value = variant?.negative || "";
+  }
+
+  function switchPreviewVariant(index) {
+    if (index === state.previewVariantIndex) return;
+    flushPreviewVariant();
+    state.previewVariantIndex = index;
+    loadPreviewVariant();
+    renderPreviewVariantTabs();
   }
 
   function closePreview() {
     els.preview.hidden = true;
     state.previewPrompt = null;
+    state.previewVariants = [];
+    state.previewVariantIndex = 0;
     showPreviewMessage("");
   }
 
@@ -433,19 +645,31 @@ export function createEditor(ctx) {
 
   async function savePreview() {
     const prompt = state.previewPrompt;
-    if (!prompt) return;
+    if (!prompt || !state.previewVariants.length) return;
 
-    const positive = els.previewPositive.value.trim();
-    const negative = els.previewNegative.value.trim();
-    if (!positive) {
-      showPreviewMessage("正向提示词不能为空", true);
+    flushPreviewVariant();
+    const variants = state.previewVariants.map((variant) => ({
+      subtitle: variant.subtitle.trim(),
+      content: variant.content.trim(),
+      negative_content: variant.negative.trim(),
+      thumbnail: variant.thumbnail,
+    }));
+    const emptyIndex = variants.findIndex((variant) => !variant.content);
+    if (emptyIndex >= 0) {
+      state.previewVariantIndex = emptyIndex;
+      loadPreviewVariant();
+      renderPreviewVariantTabs();
+      showPreviewMessage(
+        `子项「${variantTabLabel(variants[emptyIndex], emptyIndex)}」的正向提示词不能为空`,
+        true
+      );
       return;
     }
 
     els.previewSave.disabled = true;
     try {
       // 预览打开期间列表可能已刷新（分组改名、缩略图自动回填等），state.prompts
-      // 里的对象已是新引用；预览中不可编辑的字段以最新数据为准，避免旧值覆盖
+      // 里的对象已是新引用；共享字段以最新数据为准，子项内容用编辑值
       const current =
         state.prompts.find((item) => Number(item.id) === Number(prompt.id)) ||
         prompt;
@@ -453,10 +677,8 @@ export function createEditor(ctx) {
         title: current.title,
         category: current.category,
         group_name: current.group_name || "",
-        content: positive,
-        negative_content: negative,
-        thumbnail: current.thumbnail,
         tags: current.tags || [],
+        variants,
       });
       const saved = result.prompt;
       state.previewPrompt = saved;
@@ -748,6 +970,14 @@ export function createEditor(ctx) {
     els.add.addEventListener("click", () => openEditor(null));
     els.cancel.addEventListener("click", closeEditor);
     els.save.addEventListener("click", saveEditor);
+    els.variantAdd.addEventListener("click", addVariant);
+    // 子标题输入时实时刷新当前标签页文字（无需等切换/保存）
+    els.inputSubtitle.addEventListener("input", () => {
+      const variant = state.editingVariants[state.editingVariantIndex];
+      if (!variant) return;
+      variant.subtitle = els.inputSubtitle.value;
+      renderVariantTabs();
+    });
 
     els.inputThumbUrl.addEventListener("input", () => {
       state.thumbUrl = els.inputThumbUrl.value.trim();
