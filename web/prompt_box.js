@@ -166,6 +166,18 @@ function setupNode(node) {
     window.localStorage.setItem(AUTO_THUMB_KEY, state.autoThumb ? "1" : "0");
   }
 
+  // 设置存在 localStorage 且按节点实例读入：一个节点改了设置，其余节点
+  // 随共享布局轮询（800ms）跟随，无需刷新页面
+  function syncSettingsFromStorage() {
+    const font = window.localStorage.getItem(FONT_SIZE_KEY) || "default";
+    if (font !== state.fontSize) applyFontSize(font);
+    const ratio = window.localStorage.getItem(THUMB_RATIO_KEY) || "1:1";
+    if (ratio !== state.thumbRatio) applyThumbRatio(ratio);
+    const auto = window.localStorage.getItem(AUTO_THUMB_KEY);
+    const autoThumb = auto === null ? true : auto === "1";
+    if (autoThumb !== state.autoThumb) state.autoThumb = autoThumb;
+  }
+
   applyFontSize(state.fontSize);
   applyThumbRatio(state.thumbRatio);
 
@@ -356,7 +368,9 @@ function setupNode(node) {
     // 节点被禁用或旁路时，其选中的提示词并未参与本次生成，不回填
     if (DISABLED_MODES.has(Number(node.mode) || 0)) return;
     const detail = event?.detail;
-    const images = detail?.output?.images;
+    // 动画类保存节点（如 VHS）的产物在 gifs 键下，结构同为 {filename, subfolder, type}
+    const output = detail?.output || {};
+    const images = output.images || output.gifs;
     if (!Array.isArray(images) || !images.length) return;
     // 同一次队列运行里多个保存节点会各发一次 executed，按 prompt_id 只处理首次
     const promptId = detail.prompt_id;
@@ -596,7 +610,10 @@ function setupNode(node) {
   root.addEventListener("keydown", (event) => {
     event.stopPropagation();
     if (event.key === "Escape") {
-      if (!els.preview.hidden) {
+      // 确认框在最上层，优先关闭并视为取消，避免其 Promise 悬挂、下层面板先被关掉
+      if (!els.confirm.hidden) {
+        ctx.closeConfirm(false);
+      } else if (!els.preview.hidden) {
         ctx.closePreview();
       } else if (!els.stats.hidden) {
         ctx.closeStats();
@@ -668,6 +685,7 @@ function setupNode(node) {
     syncDisabledState();
     applyTheme(light);
     syncVueOffset();
+    syncSettingsFromStorage();
   };
   registerLayoutSync(syncLayout);
 

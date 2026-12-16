@@ -444,14 +444,19 @@ export function createEditor(ctx) {
 
     els.previewSave.disabled = true;
     try {
+      // 预览打开期间列表可能已刷新（分组改名、缩略图自动回填等），state.prompts
+      // 里的对象已是新引用；预览中不可编辑的字段以最新数据为准，避免旧值覆盖
+      const current =
+        state.prompts.find((item) => Number(item.id) === Number(prompt.id)) ||
+        prompt;
       const result = await updatePrompt(prompt.id, {
-        title: prompt.title,
-        category: prompt.category,
-        group_name: prompt.group_name || "",
+        title: current.title,
+        category: current.category,
+        group_name: current.group_name || "",
         content: positive,
         negative_content: negative,
-        thumbnail: prompt.thumbnail,
-        tags: prompt.tags || [],
+        thumbnail: current.thumbnail,
+        tags: current.tags || [],
       });
       const saved = result.prompt;
       state.previewPrompt = saved;
@@ -767,7 +772,6 @@ export function createEditor(ctx) {
       clearThumb();
     });
 
-    let groupNamePicked = false;
     attachSuggestions(els.groupCategoryInput, categoryOptions);
     attachSuggestions(els.groupNameInput, () =>
       groupSuggestionOptions(els.groupCategoryInput.value.trim(), {
@@ -776,17 +780,24 @@ export function createEditor(ctx) {
           state.mergeTargetId = group.id;
           els.groupCategoryInput.value = group.category;
           els.groupNameInput.value = group.name;
-          groupNamePicked = true;
         },
       })
     );
+    // 选中合并目标后，任一字段内容与目标不一致即取消合并意图；
+    // 用值比较而不是标志位，避免吞掉用户拣选后的第一次真实输入
     [els.groupCategoryInput, els.groupNameInput].forEach((el) => {
       el.addEventListener("input", () => {
-        if (groupNamePicked) {
-          groupNamePicked = false;
+        const target = state.groups.find((g) => g.id === state.mergeTargetId);
+        if (!target) {
+          state.mergeTargetId = null;
           return;
         }
-        state.mergeTargetId = null;
+        if (
+          els.groupNameInput.value.trim() !== target.name ||
+          els.groupCategoryInput.value.trim() !== target.category
+        ) {
+          state.mergeTargetId = null;
+        }
       });
     });
 
