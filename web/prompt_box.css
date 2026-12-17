@@ -3,6 +3,7 @@
   --pb-card: #26262c;
   --pb-card-hover: #2f2f37;
   --pb-border: #3a3a44;
+  --pb-divider: #55555f;
   --pb-text: #e6e6ec;
   --pb-muted: #9a9aa8;
   --pb-accent: #4f8cff;
@@ -1269,6 +1270,13 @@
   align-items: center;
   gap: 6px;
   margin-bottom: 2px;
+  /* 与上方标签控件之间的分隔线 */
+  padding-top: 8px;
+  border-top: 2px solid var(--pb-divider);
+}
+
+.pb-variant-bar[hidden] {
+  display: none;
 }
 
 .pb-variant-tabs {
@@ -1521,6 +1529,7 @@
   --pb-card: #ffffff;
   --pb-card-hover: #eef1f5;
   --pb-border: #d4d8df;
+  --pb-divider: #d4d8df;
   --pb-text: #1f2329;
   --pb-muted: #667085;
   --pb-accent: #2f6fdd;
