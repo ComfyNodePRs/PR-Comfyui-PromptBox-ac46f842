@@ -1384,7 +1384,8 @@
   max-width: 220px;
   width: max-content;
   z-index: 30;
-  max-height: 220px;
+  /* 一屏最多显示 10 个子项（单项文字约 15.6px × 字号比例 + 上下内边距 10px），超出在菜单内滚动 */
+  max-height: calc(156px * var(--pb-font-scale) + 110px);
   overflow-y: auto;
   padding: 4px;
   background: var(--pb-menu-bg);

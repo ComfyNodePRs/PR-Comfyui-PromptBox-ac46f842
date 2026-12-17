@@ -64,7 +64,10 @@ def _write_bytes(path: str, data: bytes) -> None:
 
 def _parse_prompt_payload(
     data: dict,
-) -> tuple[str, str, str, list[str], list[tuple[str, str, str, str]]] | None:
+) -> (
+    tuple[str, str, str, list[str], list[tuple[str, str, str, str]], int | None]
+    | None
+):
     """解析卡片 payload：标题/分类/分组/标签共享，子项携带子标题/正/负向/缩略图。"""
     variants: list[tuple[str, str, str, str]] = []
     raw_variants = data.get("variants")
@@ -111,7 +114,15 @@ def _parse_prompt_payload(
     tags = [str(tag or "").strip()[:32] for tag in raw_tags]
     tags = [tag for tag in tags if tag]
 
-    return title, category, group_name, tags, variants
+    active_index = None
+    raw_active = data.get("active_index")
+    if raw_active is not None:
+        try:
+            active_index = max(0, int(raw_active))
+        except (TypeError, ValueError):
+            active_index = None
+
+    return title, category, group_name, tags, variants, active_index
 
 
 @routes.get("/prompt_box/prompts")

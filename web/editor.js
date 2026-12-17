@@ -134,6 +134,8 @@ export function createEditor(ctx) {
 
   // ---- 子项：一张卡片内的多组「子标题+正向+负向+缩略图」，共享标题/分类/分组/标签 ----
   const MAX_VARIANTS = 20;
+  // 编辑中是否增删过子项：结构变了序号与已保存数据不再对应，切换选项卡时不立即同步卡片激活项
+  let variantStructureDirty = false;
 
   // 把输入区当前内容写回正在编辑的子项（切 tab / 保存前调用）
   function flushVariantEdit() {
@@ -206,6 +208,22 @@ export function createEditor(ctx) {
     state.editingVariantIndex = index;
     loadVariantEdit();
     renderVariantTabs();
+    // 未改动子项结构时，编辑页选项卡切换同步为卡片的子项选项
+    if (state.editingId && !variantStructureDirty) {
+      ctx.activateVariant?.(state.editingId, index, "editor");
+    }
+  }
+
+  // 卡片/预览切换激活子项时，同步编辑页选项卡
+  function syncEditorVariant(promptId, index) {
+    if (els.editor.hidden) return;
+    if (Number(state.editingId) !== Number(promptId)) return;
+    if (index === state.editingVariantIndex) return;
+    if (index < 0 || index >= state.editingVariants.length) return;
+    flushVariantEdit();
+    state.editingVariantIndex = index;
+    loadVariantEdit();
+    renderVariantTabs();
   }
 
   function addVariant() {
@@ -217,6 +235,7 @@ export function createEditor(ctx) {
       negative: "",
       thumbnail: "",
     });
+    variantStructureDirty = true;
     state.editingVariantIndex = state.editingVariants.length - 1;
     loadVariantEdit();
     renderVariantTabs();
@@ -230,6 +249,7 @@ export function createEditor(ctx) {
     if (!ok) return;
     flushVariantEdit();
     state.editingVariants.splice(index, 1);
+    variantStructureDirty = true;
     if (state.editingVariantIndex > index) {
       state.editingVariantIndex -= 1;
     } else if (state.editingVariantIndex >= state.editingVariants.length) {
@@ -291,6 +311,7 @@ export function createEditor(ctx) {
       Math.max(0, detail?.active_index || 0),
       state.editingVariants.length - 1
     );
+    variantStructureDirty = false;
     renderVariantTabs();
     loadVariantEdit();
     ctx.setStatus("");
@@ -305,6 +326,7 @@ export function createEditor(ctx) {
     state.editingTags = [];
     state.editingVariants = [];
     state.editingVariantIndex = 0;
+    variantStructureDirty = false;
     renderEditingTags();
     ctx.setStatus("");
   }
@@ -335,6 +357,7 @@ export function createEditor(ctx) {
       group_name: els.inputGroup.value.trim(),
       tags: [...state.editingTags],
       variants,
+      active_index: state.editingVariantIndex,
     };
 
     const editingId = state.editingId;
@@ -613,6 +636,21 @@ export function createEditor(ctx) {
     state.previewVariantIndex = index;
     loadPreviewVariant();
     renderPreviewVariantTabs();
+    // 预览页选项卡切换同步为卡片的子项选项
+    const prompt = state.previewPrompt;
+    if (prompt?.id) ctx.activateVariant?.(prompt.id, index, "preview");
+  }
+
+  // 卡片/编辑页切换激活子项时，同步预览页选项卡
+  function syncPreviewVariant(promptId, index) {
+    if (els.preview.hidden) return;
+    if (Number(state.previewPrompt?.id) !== Number(promptId)) return;
+    if (index === state.previewVariantIndex) return;
+    if (index < 0 || index >= state.previewVariants.length) return;
+    flushPreviewVariant();
+    state.previewVariantIndex = index;
+    loadPreviewVariant();
+    renderPreviewVariantTabs();
   }
 
   function closePreview() {
@@ -679,6 +717,7 @@ export function createEditor(ctx) {
         group_name: current.group_name || "",
         tags: current.tags || [],
         variants,
+        active_index: state.previewVariantIndex,
       });
       const saved = result.prompt;
       state.previewPrompt = saved;
@@ -1081,6 +1120,7 @@ export function createEditor(ctx) {
     openEditor,
     closeEditor,
     saveEditor,
+    syncEditorVariant,
     uploadThumbnail,
     removePrompt,
     openGroupEditor,
@@ -1089,6 +1129,7 @@ export function createEditor(ctx) {
     removeGroup,
     openPreview,
     closePreview,
+    syncPreviewVariant,
     openStats,
     closeStats,
     bindEvents,

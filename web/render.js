@@ -490,16 +490,20 @@ export function createRenderer(ctx) {
     const menu = document.createElement("div");
     menu.className = "pb-variant-menu";
     menu.hidden = true;
+    let activeItem = null;
     for (let i = 0; i < count; i++) {
       const item = document.createElement("div");
       item.className = "pb-filter-item";
-      if (i === active) item.classList.add("pb-filter-item-active");
+      if (i === active) {
+        item.classList.add("pb-filter-item-active");
+        activeItem = item;
+      }
       item.textContent = labelOf(i);
       item.title = labelOf(i);
       item.addEventListener("click", (event) => {
         event.stopPropagation();
         close();
-        if (i !== (prompt.active_index || 0)) switchActiveVariant(prompt, i);
+        if (i !== (prompt.active_index || 0)) activateVariant(prompt.id, i);
       });
       menu.appendChild(item);
     }
@@ -516,6 +520,17 @@ export function createRenderer(ctx) {
       event.stopPropagation();
       if (menu.hidden) {
         menu.hidden = false;
+        // 按实际行高精确限制为 10 项（菜单上下内边距 8px + 边框 2px）
+        const first = menu.firstElementChild;
+        if (first) {
+          menu.style.maxHeight = `${first.offsetHeight * 10 + 10}px`;
+        }
+        // 展开时把当前选中项滚动到可视区域中间
+        if (activeItem) {
+          menu.scrollTop =
+            activeItem.offsetTop -
+            (menu.clientHeight - activeItem.offsetHeight) / 2;
+        }
         document.addEventListener("click", onDocClick, true);
       } else {
         close();
@@ -526,13 +541,32 @@ export function createRenderer(ctx) {
     return wrap;
   }
 
-  // 切换激活子项：持久化到库，选中项同步刷新节点输出
-  async function switchActiveVariant(prompt, index) {
-    if (index === (prompt.active_index || 0)) return;
+  // 切换激活子项：持久化到库，选中项同步刷新节点输出，并同步编辑/预览选项卡；
+  // 同一提示词的请求按顺序串行，避免快速切换时旧响应覆盖新选择
+  const activeSyncChain = new Map();
+
+  function activateVariant(promptId, index, source = "card") {
+    const id = Number(promptId);
+    const prev = activeSyncChain.get(id) || Promise.resolve();
+    const task = prev
+      .catch(() => {})
+      .then(() => syncActiveVariant(id, index, source));
+    activeSyncChain.set(id, task);
+    return task.finally(() => {
+      if (activeSyncChain.get(id) === task) activeSyncChain.delete(id);
+    });
+  }
+
+  async function syncActiveVariant(promptId, index, source = "card") {
+    const prompt = state.prompts.find(
+      (item) => Number(item.id) === Number(promptId)
+    );
+    if (!prompt) return null;
+    if (index === (prompt.active_index || 0)) return prompt;
     try {
       const result = await setPromptActive(prompt.id, index);
       const updated = result.prompt;
-      if (!updated) return;
+      if (!updated) return null;
       // 就地更新列表数据（位置不变，保持滚动与展开状态）
       Object.assign(prompt, {
         active_index: updated.active_index,
@@ -545,9 +579,18 @@ export function createRenderer(ctx) {
       if (Number(state.selectedId) === Number(prompt.id)) {
         ctx.applySelection(prompt.id, updated.content, updated.negative_content);
       }
+      // 编辑/预览界面若正打开该提示词，同步其选项卡选中状态（忽略来源自身，避免异步回写打架）
+      if (source !== "editor") {
+        ctx.syncEditorVariant?.(prompt.id, updated.active_index);
+      }
+      if (source !== "preview") {
+        ctx.syncPreviewVariant?.(prompt.id, updated.active_index);
+      }
       renderList();
+      return updated;
     } catch (error) {
       ctx.setStatus(error.message);
+      return null;
     }
   }
 
@@ -853,5 +896,6 @@ export function createRenderer(ctx) {
     renderSort,
     renderList,
     relayoutTags,
+    activateVariant,
   };
 }

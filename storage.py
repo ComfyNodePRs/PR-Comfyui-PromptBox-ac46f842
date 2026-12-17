@@ -592,6 +592,7 @@ def create_prompt(
     group_name: str = "",
     tags: list[str] | None = None,
     variants: list[tuple[str, str, str, str]] | None = None,
+    active_index: int | None = None,
 ) -> dict:
     """新建提示词卡片。variants 为 [(content, negative_content, thumbnail, subtitle), ...]。"""
     init_db()
@@ -599,15 +600,18 @@ def create_prompt(
     now = _now()
     category = category or DEFAULT_CATEGORY
     variants = variants or [("", "", "", "")]
+    active = 0 if active_index is None else max(0, int(active_index))
+    active = min(active, len(variants) - 1)
     conn = _connect()
     try:
         group_id = _ensure_group(conn, category, group_name)
         cursor = conn.execute(
             """
-            INSERT INTO prompts (title, category, group_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO prompts
+            (title, category, group_id, active_index, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (title, category, group_id, now, now),
+            (title, category, group_id, active, now, now),
         )
         prompt_id = cursor.lastrowid
         for position, (content, negative_content, thumbnail, subtitle) in enumerate(
@@ -641,6 +645,7 @@ def update_prompt(
     group_name: str = "",
     tags: list[str] | None = None,
     variants: list[tuple[str, str, str, str]] | None = None,
+    active_index: int | None = None,
 ) -> dict | None:
     """全量更新卡片：共享字段 + 整体替换子项列表（序号按数组顺序重排）。"""
     init_db()
@@ -686,11 +691,19 @@ def update_prompt(
                         thumbnail or "",
                     ),
                 )
-            # 子项变少时激活序号可能越界，收敛到最后一个
-            conn.execute(
-                "UPDATE prompts SET active_index = MIN(active_index, ?) WHERE id = ?",
-                (len(variants) - 1, prompt_id),
-            )
+            if active_index is None:
+                # 子项变少时激活序号可能越界，收敛到最后一个
+                conn.execute(
+                    "UPDATE prompts SET active_index = MIN(active_index, ?) "
+                    "WHERE id = ?",
+                    (len(variants) - 1, prompt_id),
+                )
+            else:
+                active = max(0, min(int(active_index), len(variants) - 1))
+                conn.execute(
+                    "UPDATE prompts SET active_index = ? WHERE id = ?",
+                    (active, prompt_id),
+                )
         _sync_prompt_tags(conn, prompt_id, tags)
         conn.commit()
     finally:
