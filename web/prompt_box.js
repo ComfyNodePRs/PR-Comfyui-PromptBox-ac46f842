@@ -610,6 +610,37 @@ function setupNode(node) {
     syncVueOffset();
   }
 
+  // 测量缓存：切换工作流标签时 Vue 节点会销毁重建（重挂载），新元素内部的
+  // 底部按钮、插槽行、面板位置是分帧稳定的。若在未稳定的一帧测量并写回
+  // （典型：按钮尚未渲染，offsetHeight 为 0），底部边距会先错后跳回。
+  // lastFooterH 做粘性缓存——本节点的底部按钮常驻，没理由突然变 0；
+  // lastNodeEl 用于识别重挂载，元素更换后预约两帧再重测，等布局稳定。
+  let lastNodeEl = null;
+  let lastFooterH = 0;
+  let lastOffsetPx = 0;
+  // --pb-node-h 只是首帧兜底（前端尚未提供 --node-height 时避免面板闪缩）。
+  // 内联的 --pb-node-h 优先级高于样式表里的 var(--node-height) 缺省值，
+  // 若在标签页隐藏期间（读不到 --node-height）写下它，切回时会盖住真实高度，
+  // 面板矮一截、底部边距跳变，要等下次同步移除才恢复。
+  // 所以一旦见过真实的 --node-height，就永远不再写兜底值。
+  let sawComfyHeight = false;
+
+  // 前端重挂载（切换工作流标签）时会重写面板元素的行内样式，实测
+  // --pb-vue-offset / --pb-footer-h 被一并清掉，面板在下次重测前失去
+  // 顶部/底部预留，表现为底部边距跳一下。MutationObserver 在同一任务的
+  // 微任务阶段（浏览器下一次绘制之前）用缓存值补回，再预约完整重测兜底。
+  // 我们自己写入变量也会触发回调，此时变量仍在，直接返回，不会循环。
+  const styleObserver = new MutationObserver(() => {
+    if (!root.classList.contains("pb-vue-node")) return;
+    if (root.style.getPropertyValue("--pb-vue-offset")) return;
+    if (lastOffsetPx) {
+      root.style.setProperty("--pb-vue-offset", `${lastOffsetPx}px`);
+    }
+    root.style.setProperty("--pb-footer-h", `${lastFooterH}px`);
+    scheduleVueOffsetSync();
+  });
+  styleObserver.observe(root, { attributes: true, attributeFilter: ["style"] });
+
   function syncVueOffset() {
     if (!root.classList.contains("pb-vue-node")) {
       root.style.removeProperty("--pb-node-h");
@@ -624,18 +655,27 @@ function setupNode(node) {
       ? getComputedStyle(nodeEl).getPropertyValue("--node-height").trim()
       : "";
     if (comfyHeight) {
+      sawComfyHeight = true;
       root.style.removeProperty("--pb-node-h");
-    } else if (node.size?.[1]) {
+    } else if (!sawComfyHeight && node.size?.[1]) {
       root.style.setProperty("--pb-node-h", `${node.size[1]}px`);
     }
 
     if (!nodeEl) return;
 
+    // 节点元素更换 = 发生了重挂载（如切回工作流标签）：首帧布局未稳，
+    // 预约两帧后重测；rAF 回调里元素已相同，不会重复预约
+    if (nodeEl !== lastNodeEl) {
+      lastNodeEl = nodeEl;
+      requestAnimationFrame(() => requestAnimationFrame(() => syncVueOffset()));
+    }
+
     // 原生“显示高级输入”按钮渲染在节点底部且 z-index 为负，
-    // 按其实测高度给面板底部预留空间；旧版前端没有该按钮时退化为 0
+    // 按其高度给面板底部预留空间；旧版前端没有该按钮时保持 0。
+    // 按钮暂时缺失/未渲染时沿用上次实测值，避免边距跳变
     const footer = nodeEl.querySelector('[data-part="node-footer"]');
-    const footerH = footer ? footer.offsetHeight : 0;
-    root.style.setProperty("--pb-footer-h", `${footerH}px`);
+    if (footer && footer.offsetHeight) lastFooterH = footer.offsetHeight;
+    root.style.setProperty("--pb-footer-h", `${lastFooterH}px`);
 
     const nodeRect = nodeEl.getBoundingClientRect();
     const rootRect = root.getBoundingClientRect();
@@ -649,6 +689,7 @@ function setupNode(node) {
     const topDelta = (rootRect.top - nodeRect.top) / (scale || 1);
     const offset = Math.min(200, Math.max(24, Math.round(topDelta + 6)));
     root.style.setProperty("--pb-vue-offset", `${offset}px`);
+    lastOffsetPx = offset;
     // 顶部偏移或底部按钮高度变化（含首次挂载、字号切换、高级输出切换）后，
     // 同步把节点高度补到新下限，避免面板 CSS min-height 向下侵入按钮区
     clampVueNodeHeight();
@@ -918,6 +959,7 @@ function setupNode(node) {
       cancelAnimationFrame(vueOffsetRaf);
       vueOffsetRaf = 0;
     }
+    styleObserver.disconnect();
     unregisterLayoutSync(syncLayout);
     listResizeObserver.disconnect();
     // hoverPreview 挂在 document.body 上，不随节点一起移除，需要手动清理
