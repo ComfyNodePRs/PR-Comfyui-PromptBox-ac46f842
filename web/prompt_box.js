@@ -113,8 +113,9 @@ function setupNode(node) {
   hideWidget(idWidget);
   hideWidget(negativeTextWidget);
   hideWidget(loraPositionWidget);
-  // 借助 ComfyUI 原生“显示高级输入”开关控制 list 输出显隐：
-  // 把一个始终隐藏的控件标为高级，节点底部就会出现原生切换按钮
+  // 借助 ComfyUI 原生“高级输入”开关控制 list 输出显隐：
+  // 把一个始终隐藏的控件标为高级，Vue 节点底部会出现“显示高级输入”按钮，
+  // 经典画布模式则在节点右键菜单出现“Show Advanced”项
   const advancedAnchor =
     loraPositionWidget || textWidget || idWidget || negativeTextWidget;
   if (advancedAnchor) advancedAnchor.advanced = true;
@@ -254,6 +255,19 @@ function setupNode(node) {
     return Boolean(node.showAdvanced) || isAlwaysShowAdvanced();
   }
 
+  // 切换“显示高级输入”会增删 list 输出插槽，插槽行高把面板顶边往下/往上推，
+  // --pb-vue-offset 若等 800ms 轮询才刷新，底部会先错位再跳回（跳变）。
+  // 插槽变更后预约一帧重测：rAF 时 Vue 已 flush、布局已稳定，量到的才是新位置。
+  // 注意：下方 syncListOutputs 的初始调用发生得很早，此声明必须保持在它之前。
+  let vueOffsetRaf = 0;
+  function scheduleVueOffsetSync() {
+    if (vueOffsetRaf) return;
+    vueOffsetRaf = requestAnimationFrame(() => {
+      vueOffsetRaf = 0;
+      syncVueOffset();
+    });
+  }
+
   let graphEvents = null;
 
   function onGraphNodePropertyChanged(event) {
@@ -300,6 +314,7 @@ function setupNode(node) {
       if (changed) {
         node.setDirtyCanvas?.(true, true);
         app.graph?.setDirtyCanvas?.(true, true);
+        scheduleVueOffsetSync();
       }
       return;
     }
@@ -317,6 +332,7 @@ function setupNode(node) {
     if (changed) {
       node.setDirtyCanvas?.(true, true);
       app.graph?.setDirtyCanvas?.(true, true);
+      scheduleVueOffsetSync();
     }
   }
 
@@ -597,6 +613,7 @@ function setupNode(node) {
   function syncVueOffset() {
     if (!root.classList.contains("pb-vue-node")) {
       root.style.removeProperty("--pb-node-h");
+      root.style.removeProperty("--pb-footer-h");
       return;
     }
 
@@ -613,6 +630,14 @@ function setupNode(node) {
     }
 
     if (!nodeEl) return;
+
+    // 原生“显示高级输入”按钮渲染在节点底部且 z-index 为负，
+    // 按其实测高度给面板底部预留空间；旧版前端没有该按钮时退化为 0
+    const footer = nodeEl.querySelector('[data-part="node-footer"]');
+    root.style.setProperty(
+      "--pb-footer-h",
+      `${footer ? footer.offsetHeight : 0}px`
+    );
 
     const nodeRect = nodeEl.getBoundingClientRect();
     const rootRect = root.getBoundingClientRect();
@@ -864,6 +889,10 @@ function setupNode(node) {
       );
     }
     graphEvents = null;
+    if (vueOffsetRaf) {
+      cancelAnimationFrame(vueOffsetRaf);
+      vueOffsetRaf = 0;
+    }
     unregisterLayoutSync(syncLayout);
     listResizeObserver.disconnect();
     // hoverPreview 挂在 document.body 上，不随节点一起移除，需要手动清理
