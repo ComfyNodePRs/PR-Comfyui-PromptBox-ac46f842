@@ -20,6 +20,8 @@ export const AUTO_THUMB_KEY = "promptbox_auto_thumb";
 
 export const LORA_POSITION_KEY = "promptbox_lora_position";
 
+export const SHOW_LIST_OUTPUTS_KEY = "promptbox_show_list_outputs";
+
 const CSS_HREF = new URL("./prompt_box.css", import.meta.url).href;
 
 export function ensureStyles() {

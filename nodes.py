@@ -63,6 +63,9 @@ class PromptBox(io.ComfyNode):
             outputs=[
                 io.String.Output(display_name="正向提示词"),
                 io.String.Output(display_name="负向提示词"),
+                io.String.Output(display_name="正向提示词list", is_output_list=True),
+                io.String.Output(display_name="负向提示词list", is_output_list=True),
+                io.Int.Output(display_name="list长度"),
             ],
         )
 
@@ -72,6 +75,24 @@ class PromptBox(io.ComfyNode):
         if isinstance(value, (list, tuple)):
             return value[0] if value else default
         return default if value is None else value
+
+    @staticmethod
+    def _load_variants(selected_id):
+        """读取当前选中提示词的全部子项；读取失败或未选中时返回空列表。"""
+        try:
+            prompt_id = int(selected_id)
+        except (TypeError, ValueError):
+            return []
+        if prompt_id <= 0:
+            return []
+        try:
+            from . import storage
+
+            item = storage.get_prompt(prompt_id)
+        except Exception:
+            return []
+        variants = item.get("variants") if isinstance(item, dict) else None
+        return variants if isinstance(variants, list) else []
 
     @classmethod
     def execute(
@@ -85,6 +106,20 @@ class PromptBox(io.ComfyNode):
         prompt = str(cls._unwrap(prompt_text, "") or "")
         negative = str(cls._unwrap(negative_text, "") or "")
         position = str(cls._unwrap(lora_position, "开头") or "开头")
+        selected = cls._unwrap(selected_id, 0)
+
+        # 全部子项的提示词列表（取当前词条下的所有子项）
+        variants = cls._load_variants(selected)
+        if variants:
+            positive_list = [
+                str(variant.get("content") or "") for variant in variants
+            ]
+            negative_list = [
+                str(variant.get("negative_content") or "") for variant in variants
+            ]
+        else:
+            positive_list = [prompt]
+            negative_list = [negative]
 
         # 按插槽顺序收集所有已连接子项的触发词，多个字符串以空格拼接
         pieces: list[str] = []
@@ -122,15 +157,26 @@ class PromptBox(io.ComfyNode):
                     pieces.append(text)
 
         trigger = " ".join(pieces)
-        if trigger:
-            base = prompt.strip()
+
+        def _apply_trigger(text: str) -> str:
+            if not trigger:
+                return text
+            base = text.strip()
             if not base:
-                prompt = trigger
-            elif position == "结尾":
-                prompt = f"{base}, {trigger}"
-            else:
-                prompt = f"{trigger}, {base}"
-        return io.NodeOutput(prompt, negative)
+                return trigger
+            if position == "结尾":
+                return f"{base}, {trigger}"
+            return f"{trigger}, {base}"
+
+        prompt = _apply_trigger(prompt)
+        positive_list = [_apply_trigger(item) for item in positive_list]
+        return io.NodeOutput(
+            prompt,
+            negative,
+            positive_list,
+            negative_list,
+            len(positive_list),
+        )
 
 
 NODE_CLASS_MAPPINGS = {

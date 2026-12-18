@@ -191,6 +191,16 @@ export const PANEL_HTML = `
             <button class="pb-seg-btn pb-lora-end" type="button">结尾</button>
           </div>
         </div>
+        <div class="pb-settings-row">
+          <div class="pb-settings-info">
+            <span class="pb-settings-label">显示列表输出</span>
+            <span class="pb-settings-desc">开启后在节点上显示“正向提示词list”和“负向提示词list”两个输出</span>
+          </div>
+          <div class="pb-seg">
+            <button class="pb-seg-btn pb-seg-btn-neutral pb-list-outputs-off" type="button">关</button>
+            <button class="pb-seg-btn pb-list-outputs-on" type="button">开</button>
+          </div>
+        </div>
       </div>
       <div class="pb-stats-body pb-tab-panel" hidden>
         <div class="pb-stat-grid">
@@ -323,6 +333,8 @@ export function queryElements(root) {
     autoThumbOff: root.querySelector(".pb-auto-thumb-off"),
     loraStart: root.querySelector(".pb-lora-start"),
     loraEnd: root.querySelector(".pb-lora-end"),
+    listOutputsOn: root.querySelector(".pb-list-outputs-on"),
+    listOutputsOff: root.querySelector(".pb-list-outputs-off"),
     confirm: root.querySelector(".pb-confirm"),
     confirmMessage: root.querySelector(".pb-confirm-message"),
     confirmOk: root.querySelector(".pb-confirm-ok"),

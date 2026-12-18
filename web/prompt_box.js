@@ -15,6 +15,7 @@ import {
   DEFAULT_SORT,
   FONT_SIZE_KEY,
   LORA_POSITION_KEY,
+  SHOW_LIST_OUTPUTS_KEY,
   SORT_KEY,
   SORT_OPTIONS,
   THUMB_RATIO_KEY,
@@ -24,6 +25,32 @@ import {
 } from "./utils.js";
 
 const NODE_TYPE = "PromptBox";
+
+const LIST_OUTPUT_NAMES = ["正向提示词list", "负向提示词list", "list长度"];
+
+function isListOutputSlot(slot) {
+  if (!slot) return false;
+  const text = `${slot.name || ""} ${slot.label || ""} ${slot.localized_name || ""}`;
+  return LIST_OUTPUT_NAMES.some((name) => text.includes(name)) || /list/i.test(text);
+}
+
+function snapshotOutputDef(slot) {
+  const extra = {};
+  for (const key of [
+    "label",
+    "localized_name",
+    "tooltip",
+    "shape",
+    "color",
+    "color_on",
+    "color_off",
+    "dir",
+    "nameLocked",
+  ]) {
+    if (slot[key] !== undefined) extra[key] = slot[key];
+  }
+  return { name: slot.name, type: slot.type, extra };
+}
 
 // 所有节点实例共享一个布局同步定时器：轮询全局只有一个，主题探测每轮也只做一次
 const layoutSyncTasks = new Set();
@@ -94,6 +121,8 @@ function setupNode(node) {
   // 默认开启：未显式设置过（null）视为开
   const savedAutoThumb = window.localStorage.getItem(AUTO_THUMB_KEY);
   const savedLoraPosition = window.localStorage.getItem(LORA_POSITION_KEY) || "开头";
+  const savedShowListOutputs =
+    window.localStorage.getItem(SHOW_LIST_OUTPUTS_KEY) === "1";
 
   const state = {
     keyword: "",
@@ -132,7 +161,21 @@ function setupNode(node) {
     loraPosition: ["开头", "结尾"].includes(savedLoraPosition)
       ? savedLoraPosition
       : "开头",
+    showListOutputs: savedShowListOutputs,
   };
+
+  // 记录两个 list 输出的原始定义，隐藏后可按原样恢复（保留显示名与列表形状）
+  const currentOutputs = Array.isArray(node.outputs) ? node.outputs : [];
+  const matchedListDefs = currentOutputs
+    .filter(isListOutputSlot)
+    .map(snapshotOutputDef);
+  const listOutputDefs = matchedListDefs.length
+    ? matchedListDefs
+    : LIST_OUTPUT_NAMES.map((name) => ({
+        name,
+        type: name === "list长度" ? "INT" : "STRING",
+        extra: { localized_name: name },
+      }));
 
   const root = document.createElement("div");
   root.className = "pb-root";
@@ -185,6 +228,54 @@ function setupNode(node) {
     if (loraPositionWidget) loraPositionWidget.value = position;
   }
 
+  function syncListOutputs() {
+    const outputs = Array.isArray(node.outputs) ? node.outputs : [];
+    if (state.showListOutputs) {
+      const presentNames = new Set(
+        outputs.filter(isListOutputSlot).map((slot) => slot.name)
+      );
+      let changed = false;
+      for (const def of listOutputDefs) {
+        if (presentNames.has(def.name)) continue;
+        if (typeof node.addOutput === "function") {
+          node.addOutput(def.name, def.type, { ...def.extra });
+        } else {
+          outputs.push({ name: def.name, type: def.type, ...def.extra });
+        }
+        changed = true;
+      }
+      if (changed) {
+        node.setDirtyCanvas?.(true, true);
+        app.graph?.setDirtyCanvas?.(true, true);
+      }
+      return;
+    }
+
+    let changed = false;
+    for (let i = outputs.length - 1; i >= 0; i -= 1) {
+      if (!isListOutputSlot(outputs[i])) continue;
+      if (typeof node.removeOutput === "function") {
+        node.removeOutput(i);
+      } else {
+        outputs.splice(i, 1);
+      }
+      changed = true;
+    }
+    if (changed) {
+      node.setDirtyCanvas?.(true, true);
+      app.graph?.setDirtyCanvas?.(true, true);
+    }
+  }
+
+  function applyShowListOutputs(value) {
+    state.showListOutputs = Boolean(value);
+    window.localStorage.setItem(
+      SHOW_LIST_OUTPUTS_KEY,
+      state.showListOutputs ? "1" : "0"
+    );
+    syncListOutputs();
+  }
+
   // 设置存在 localStorage 且按节点实例读入：一个节点改了设置，其余节点
   // 随共享布局轮询（800ms）跟随，无需刷新页面
   function syncSettingsFromStorage() {
@@ -197,11 +288,18 @@ function setupNode(node) {
     if (autoThumb !== state.autoThumb) state.autoThumb = autoThumb;
     const lora = window.localStorage.getItem(LORA_POSITION_KEY) || "开头";
     if (lora !== state.loraPosition) applyLoraPosition(lora);
+    const showLists =
+      window.localStorage.getItem(SHOW_LIST_OUTPUTS_KEY) === "1";
+    if (showLists !== state.showListOutputs) {
+      state.showListOutputs = showLists;
+      syncListOutputs();
+    }
   }
 
   applyFontSize(state.fontSize);
   applyThumbRatio(state.thumbRatio);
   applyLoraPosition(state.loraPosition);
+  syncListOutputs();
 
   const ctx = { state, els, root };
   const renderer = createRenderer(ctx);
@@ -216,6 +314,7 @@ function setupNode(node) {
     applyThumbRatio,
     applyAutoThumb,
     applyLoraPosition,
+    applyShowListOutputs,
   });
 
   // 观察列表宽度：拖动节点改变宽度时动态重排标签，
@@ -760,6 +859,7 @@ function setupNode(node) {
     syncDisabledState();
     syncPanelLayout();
     syncVueOffset();
+    syncListOutputs();
     return result;
   };
 
