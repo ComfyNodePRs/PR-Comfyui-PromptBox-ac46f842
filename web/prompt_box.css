@@ -850,6 +850,18 @@
   z-index: 12;
 }
 
+.pb-stats .pb-editor-head .pb-stats-title {
+  font-size: calc(18px * var(--pb-font-scale));
+}
+
+.pb-stats .pb-editor-head-actions .pb-btn {
+  font-size: calc(16px * var(--pb-font-scale));
+}
+
+.pb-stats .pb-tab {
+  font-size: calc(13px * var(--pb-font-scale));
+}
+
 .pb-stats-body {
   flex: 1 1 auto;
   min-height: 0;
