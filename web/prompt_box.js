@@ -15,7 +15,6 @@ import {
   DEFAULT_SORT,
   FONT_SIZE_KEY,
   LORA_POSITION_KEY,
-  SHOW_LIST_OUTPUTS_KEY,
   SORT_KEY,
   SORT_OPTIONS,
   THUMB_RATIO_KEY,
@@ -114,6 +113,11 @@ function setupNode(node) {
   hideWidget(idWidget);
   hideWidget(negativeTextWidget);
   hideWidget(loraPositionWidget);
+  // 借助 ComfyUI 原生“显示高级输入”开关控制 list 输出显隐：
+  // 把一个始终隐藏的控件标为高级，节点底部就会出现原生切换按钮
+  const advancedAnchor =
+    loraPositionWidget || textWidget || idWidget || negativeTextWidget;
+  if (advancedAnchor) advancedAnchor.advanced = true;
 
   const savedSort = window.localStorage.getItem(SORT_KEY);
   const savedFontSize = window.localStorage.getItem(FONT_SIZE_KEY) || "default";
@@ -121,8 +125,6 @@ function setupNode(node) {
   // 默认开启：未显式设置过（null）视为开
   const savedAutoThumb = window.localStorage.getItem(AUTO_THUMB_KEY);
   const savedLoraPosition = window.localStorage.getItem(LORA_POSITION_KEY) || "开头";
-  const savedShowListOutputs =
-    window.localStorage.getItem(SHOW_LIST_OUTPUTS_KEY) === "1";
 
   const state = {
     keyword: "",
@@ -161,7 +163,6 @@ function setupNode(node) {
     loraPosition: ["开头", "结尾"].includes(savedLoraPosition)
       ? savedLoraPosition
       : "开头",
-    showListOutputs: savedShowListOutputs,
   };
 
   // 记录两个 list 输出的原始定义，隐藏后可按原样恢复（保留显示名与列表形状）
@@ -228,9 +229,61 @@ function setupNode(node) {
     if (loraPositionWidget) loraPositionWidget.value = position;
   }
 
+  function isAlwaysShowAdvanced() {
+    try {
+      if (
+        app.extensionManager?.setting?.get?.(
+          "Comfy.Node.AlwaysShowAdvancedWidgets"
+        )
+      ) {
+        return true;
+      }
+    } catch {}
+    try {
+      return Boolean(
+        app.ui?.settings?.getSettingValue?.(
+          "Comfy.Node.AlwaysShowAdvancedWidgets"
+        )
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function shouldShowListOutputs() {
+    return Boolean(node.showAdvanced) || isAlwaysShowAdvanced();
+  }
+
+  let graphEvents = null;
+
+  function onGraphNodePropertyChanged(event) {
+    const detail = event?.detail;
+    if (!detail || detail.property !== "showAdvanced") return;
+    if (String(detail.nodeId) !== String(node.id)) return;
+    syncListOutputs();
+  }
+
+  function syncGraphListener() {
+    const events = node.graph?.events || null;
+    if (events === graphEvents) return;
+    if (graphEvents?.removeEventListener) {
+      graphEvents.removeEventListener(
+        "node:property:changed",
+        onGraphNodePropertyChanged
+      );
+    }
+    graphEvents = events;
+    if (graphEvents?.addEventListener) {
+      graphEvents.addEventListener(
+        "node:property:changed",
+        onGraphNodePropertyChanged
+      );
+    }
+  }
+
   function syncListOutputs() {
     const outputs = Array.isArray(node.outputs) ? node.outputs : [];
-    if (state.showListOutputs) {
+    if (shouldShowListOutputs()) {
       const presentNames = new Set(
         outputs.filter(isListOutputSlot).map((slot) => slot.name)
       );
@@ -267,15 +320,6 @@ function setupNode(node) {
     }
   }
 
-  function applyShowListOutputs(value) {
-    state.showListOutputs = Boolean(value);
-    window.localStorage.setItem(
-      SHOW_LIST_OUTPUTS_KEY,
-      state.showListOutputs ? "1" : "0"
-    );
-    syncListOutputs();
-  }
-
   // 设置存在 localStorage 且按节点实例读入：一个节点改了设置，其余节点
   // 随共享布局轮询（800ms）跟随，无需刷新页面
   function syncSettingsFromStorage() {
@@ -288,12 +332,6 @@ function setupNode(node) {
     if (autoThumb !== state.autoThumb) state.autoThumb = autoThumb;
     const lora = window.localStorage.getItem(LORA_POSITION_KEY) || "开头";
     if (lora !== state.loraPosition) applyLoraPosition(lora);
-    const showLists =
-      window.localStorage.getItem(SHOW_LIST_OUTPUTS_KEY) === "1";
-    if (showLists !== state.showListOutputs) {
-      state.showListOutputs = showLists;
-      syncListOutputs();
-    }
   }
 
   applyFontSize(state.fontSize);
@@ -314,7 +352,6 @@ function setupNode(node) {
     applyThumbRatio,
     applyAutoThumb,
     applyLoraPosition,
-    applyShowListOutputs,
   });
 
   // 观察列表宽度：拖动节点改变宽度时动态重排标签，
@@ -808,6 +845,8 @@ function setupNode(node) {
     applyTheme(light);
     syncVueOffset();
     syncSettingsFromStorage();
+    syncGraphListener();
+    syncListOutputs();
   };
   registerLayoutSync(syncLayout);
 
@@ -818,6 +857,13 @@ function setupNode(node) {
     window.removeEventListener("pointerup", finishSearchExpand);
     window.removeEventListener("pointercancel", finishSearchExpand);
     window.removeEventListener("mouseup", finishSearchExpand);
+    if (graphEvents?.removeEventListener) {
+      graphEvents.removeEventListener(
+        "node:property:changed",
+        onGraphNodePropertyChanged
+      );
+    }
+    graphEvents = null;
     unregisterLayoutSync(syncLayout);
     listResizeObserver.disconnect();
     // hoverPreview 挂在 document.body 上，不随节点一起移除，需要手动清理
@@ -837,6 +883,14 @@ function setupNode(node) {
 
   node.onResize = function (size) {
     if (size[0] < MIN_WIDTH) size[0] = MIN_WIDTH;
+  };
+
+  const originalOnAdded = node.onAdded;
+  node.onAdded = function () {
+    const result = originalOnAdded?.apply(this, arguments);
+    syncGraphListener();
+    syncListOutputs();
+    return result;
   };
 
   const originalOnConfigure = node.onConfigure;
@@ -859,6 +913,7 @@ function setupNode(node) {
     syncDisabledState();
     syncPanelLayout();
     syncVueOffset();
+    syncGraphListener();
     syncListOutputs();
     return result;
   };

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""批量导入提示词到 PromptBox 数据库。
+r"""批量导入提示词到 PromptBox 数据库。
 
 目录约定（每个提示词一个文件夹）：
 
@@ -16,7 +16,7 @@
 - --dry-run 只打印导入计划，不写入任何数据
 - 正式导入前自动把数据库备份到 user/PromptBox/backups/（--no-backup 关闭）
 
-用法（在ComfyUI\custom_nodes\PromptBox路径下执行）：
+用法（在 ComfyUI\custom_nodes\PromptBox 路径下执行）：
     python import_prompts.py "E:\\Workspace\\ComfyUI\\TestData" --category 导入
     python import_prompts.py "E:\\Workspace\\ComfyUI\\TestData" --category 文生图 --group 人物
     python import_prompts.py "E:\\Workspace\\ComfyUI\\TestData" --dry-run

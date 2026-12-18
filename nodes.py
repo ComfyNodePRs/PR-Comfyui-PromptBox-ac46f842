@@ -49,6 +49,7 @@ class PromptBox(io.ComfyNode):
                     options=["开头", "结尾"],
                     default="开头",
                     tooltip="由节点面板的设置界面控制",
+                    advanced=True,
                 ),
                 io.Autogrow.Input(
                     "lora_triggers",
