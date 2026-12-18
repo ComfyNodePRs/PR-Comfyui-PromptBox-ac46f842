@@ -649,20 +649,32 @@ function setupNode(node) {
     const topDelta = (rootRect.top - nodeRect.top) / (scale || 1);
     const offset = Math.min(200, Math.max(24, Math.round(topDelta + 6)));
     root.style.setProperty("--pb-vue-offset", `${offset}px`);
+    // 顶部偏移或底部按钮高度变化（含首次挂载、字号切换、高级输出切换）后，
+    // 同步把节点高度补到新下限，避免面板 CSS min-height 向下侵入按钮区
+    clampVueNodeHeight();
+  }
 
-    // 面板高度 = 节点高 - 顶部偏移 - 底部按钮高。显示高级输入时插槽行会把
-    // 顶部偏移推高约 60px，而 expandToFitContent 的画布算法补不满这个缺口，
-    // 公式结果一旦跌破 CSS min-height(380)，兜底值会把面板向下撑、侵入底部
-    // 按钮区，导致两种状态下底部边距不一致。检测到缺口时把节点撑高补齐，
-    // 保持底部边距恒为按钮高度（节点只增不减，不会反复）。
-    const nodeHeightPx = comfyHeight
-      ? parseFloat(comfyHeight)
-      : node.size?.[1] || 0;
-    if (nodeHeightPx && node.size && typeof node.setSize === "function") {
-      const shortfall = 380 - (nodeHeightPx - offset - footerH);
-      if (shortfall > 0) {
-        node.setSize([node.size[0], nodeHeightPx + shortfall]);
-      }
+  // 节点整体最小高度 = 面板顶部偏移 + 面板最小可用高(380，与 CSS
+  // min-height 一致) + 底部按钮高。让节点下限与面板布局约束保持一致：
+  // 手动拖到最小高度时，面板恰好 380、底部边距恰好一个按钮高；切换高级
+  // 输入增删插槽后偏移增大，下限同步增大，节点被顶到新下限，底部边距
+  // 两态一致。
+  function vueMinNodeHeight() {
+    if (!root.classList.contains("pb-vue-node")) return 0;
+    const offset = parseFloat(root.style.getPropertyValue("--pb-vue-offset")) || 0;
+    const footerH = parseFloat(root.style.getPropertyValue("--pb-footer-h")) || 0;
+    // 首次测量完成前不施加限制，避免用错误初值钳制节点
+    if (!offset) return 0;
+    return offset + 380 + footerH;
+  }
+
+  // 插槽增删导致布局变化后（rAF 重测完偏移），把节点顶到新下限。
+  // 只增不减：用户手动拖大的尺寸不受影响。
+  function clampVueNodeHeight() {
+    const minH = vueMinNodeHeight();
+    if (!minH || !node.size || typeof node.setSize !== "function") return;
+    if (node.size[1] < minH) {
+      node.setSize([node.size[0], minH]);
     }
   }
 
@@ -925,6 +937,10 @@ function setupNode(node) {
 
   node.onResize = function (size) {
     if (size[0] < MIN_WIDTH) size[0] = MIN_WIDTH;
+    // 高度下限与面板布局约束同步钳制：拖到最小高度时节点直接停住，
+    // 不会出现先到位、随后又被撑高的跳变
+    const minH = vueMinNodeHeight();
+    if (minH && size[1] < minH) size[1] = minH;
   };
 
   const originalOnAdded = node.onAdded;
