@@ -634,10 +634,8 @@ function setupNode(node) {
     // 原生“显示高级输入”按钮渲染在节点底部且 z-index 为负，
     // 按其实测高度给面板底部预留空间；旧版前端没有该按钮时退化为 0
     const footer = nodeEl.querySelector('[data-part="node-footer"]');
-    root.style.setProperty(
-      "--pb-footer-h",
-      `${footer ? footer.offsetHeight : 0}px`
-    );
+    const footerH = footer ? footer.offsetHeight : 0;
+    root.style.setProperty("--pb-footer-h", `${footerH}px`);
 
     const nodeRect = nodeEl.getBoundingClientRect();
     const rootRect = root.getBoundingClientRect();
@@ -651,6 +649,21 @@ function setupNode(node) {
     const topDelta = (rootRect.top - nodeRect.top) / (scale || 1);
     const offset = Math.min(200, Math.max(24, Math.round(topDelta + 6)));
     root.style.setProperty("--pb-vue-offset", `${offset}px`);
+
+    // 面板高度 = 节点高 - 顶部偏移 - 底部按钮高。显示高级输入时插槽行会把
+    // 顶部偏移推高约 60px，而 expandToFitContent 的画布算法补不满这个缺口，
+    // 公式结果一旦跌破 CSS min-height(380)，兜底值会把面板向下撑、侵入底部
+    // 按钮区，导致两种状态下底部边距不一致。检测到缺口时把节点撑高补齐，
+    // 保持底部边距恒为按钮高度（节点只增不减，不会反复）。
+    const nodeHeightPx = comfyHeight
+      ? parseFloat(comfyHeight)
+      : node.size?.[1] || 0;
+    if (nodeHeightPx && node.size && typeof node.setSize === "function") {
+      const shortfall = 380 - (nodeHeightPx - offset - footerH);
+      if (shortfall > 0) {
+        node.setSize([node.size[0], nodeHeightPx + shortfall]);
+      }
+    }
   }
 
   let searchTimer = null;
