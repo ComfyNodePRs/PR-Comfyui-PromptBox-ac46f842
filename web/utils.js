@@ -138,6 +138,9 @@ export function attachSuggestions(input, getOptions) {
     window.clearTimeout(blurTimer);
     render();
   });
+  // 选中建议后输入框保持焦点、建议框已隐藏，再次点击不会触发 focus，
+  // 需要在 click 时重新打开建议列表
+  input.addEventListener("click", render);
   input.addEventListener("input", render);
   input.addEventListener("blur", () => {
     blurTimer = window.setTimeout(() => {
