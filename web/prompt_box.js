@@ -203,7 +203,7 @@ function setupNode(node) {
 
 
 
-  // 切换“显示高级输入”会增删 list 输出插槽，插槽行高把面板顶边往下/往上推，
+  // 切换“列表输出”会增删 list长度 输出插槽，插槽行高把面板顶边往下/往上推，
   // --pb-vue-offset 若等 800ms 轮询才刷新，底部会先错位再跳回（跳变）。
   // 插槽变更后预约一帧重测：rAF 时 Vue 已 flush、布局已稳定，量到的才是新位置。
   // 注意：下方 syncListOutputs 的初始调用发生得很早，此声明必须保持在它之前。
@@ -214,33 +214,6 @@ function setupNode(node) {
       vueOffsetRaf = 0;
       syncVueOffset();
     });
-  }
-
-  let graphEvents = null;
-
-  function onGraphNodePropertyChanged(event) {
-    const detail = event?.detail;
-    if (!detail || detail.property !== "showAdvanced") return;
-    if (String(detail.nodeId) !== String(node.id)) return;
-    scheduleVueOffsetSync();
-  }
-
-  function syncGraphListener() {
-    const events = node.graph?.events || null;
-    if (events === graphEvents) return;
-    if (graphEvents?.removeEventListener) {
-      graphEvents.removeEventListener(
-        "node:property:changed",
-        onGraphNodePropertyChanged
-      );
-    }
-    graphEvents = events;
-    if (graphEvents?.addEventListener) {
-      graphEvents.addEventListener(
-        "node:property:changed",
-        onGraphNodePropertyChanged
-      );
-    }
   }
 
   function isListLengthSlot(slot) {
@@ -308,7 +281,7 @@ function setupNode(node) {
     }
   }
 
-  // “列表输出”高级开关变化时同步输出插槽显隐
+  // “列表输出”开关变化时同步输出插槽显隐
   if (listOutputsWidget) {
     const originalListOutputsCallback = listOutputsWidget.callback;
     listOutputsWidget.callback = function (...args) {
@@ -517,9 +490,12 @@ function setupNode(node) {
     if (!variants.length) return;
 
     let activeChanged = false;
-    if (expanded) {
-      // 循环/子图展开时每个子项单独发一次 executed，事件顺序对应子项顺序；
-      // 已有缩略图的子项直接跳过，不能把后面的图错填到它上面
+    // 每个子项单独一次 executed 的情况：
+    // 1) 循环/子图展开（如 43.0.0.0_55）
+    // 2) 列表输出直接驱动下游节点，ComfyUI 按列表项拆成多次执行
+    const perItem = expanded || images.length < variants.length;
+    if (perItem) {
+      // 事件顺序对应子项顺序；已有缩略图的子项直接跳过，不能把后面的图错填到它上面
       const index = eventIndex;
       if (index < 0 || index >= variants.length) return;
       if (String(variants[index]?.thumbnail || "").trim()) return;
@@ -590,11 +566,8 @@ function setupNode(node) {
     } else if (baseNode && listRunBaseNode && baseNode !== listRunBaseNode) {
       return;
     }
-    let eventIndex = 0;
-    if (info.expanded) {
-      eventIndex = listRunEventIndex;
-      listRunEventIndex += 1;
-    }
+    const eventIndex = listRunEventIndex;
+    listRunEventIndex += 1;
     await backfillListThumbnails(
       targetId,
       prompt,
@@ -695,12 +668,10 @@ function setupNode(node) {
   }
 
   // 测量缓存：切换工作流标签时 Vue 节点会销毁重建（重挂载），新元素内部的
-  // 底部按钮、插槽行、面板位置是分帧稳定的。若在未稳定的一帧测量并写回
-  // （典型：按钮尚未渲染，offsetHeight 为 0），底部边距会先错后跳回。
-  // lastFooterH 做粘性缓存——本节点的底部按钮常驻，没理由突然变 0；
-  // lastNodeEl 用于识别重挂载，元素更换后预约两帧再重测，等布局稳定。
+  // 插槽行、面板位置是分帧稳定的。lastNodeEl 用于识别重挂载，元素更换后
+  // 预约两帧再重测，等布局稳定；lastOffsetPx 缓存顶部偏移实测值，供下方
+  // MutationObserver 在样式被前端重写时补回。
   let lastNodeEl = null;
-  let lastFooterH = 0;
   let lastOffsetPx = 0;
   // --pb-node-h 只是首帧兜底（前端尚未提供 --node-height 时避免面板闪缩）。
   // 内联的 --pb-node-h 优先级高于样式表里的 var(--node-height) 缺省值，
@@ -710,17 +681,16 @@ function setupNode(node) {
   let sawComfyHeight = false;
 
   // 前端重挂载（切换工作流标签）时会重写面板元素的行内样式，实测
-  // --pb-vue-offset / --pb-footer-h 被一并清掉，面板在下次重测前失去
-  // 顶部/底部预留，表现为底部边距跳一下。MutationObserver 在同一任务的
-  // 微任务阶段（浏览器下一次绘制之前）用缓存值补回，再预约完整重测兜底。
-  // 我们自己写入变量也会触发回调，此时变量仍在，直接返回，不会循环。
+  // --pb-vue-offset 被一并清掉，面板在下次重测前失去顶部预留（跳变）。
+  // MutationObserver 在同一任务的微任务阶段（浏览器下一次绘制之前）
+  // 用缓存值补回，再预约完整重测兜底。我们自己写入变量也会触发回调，
+  // 此时变量仍在，直接返回，不会循环。
   const styleObserver = new MutationObserver(() => {
     if (!root.classList.contains("pb-vue-node")) return;
     if (root.style.getPropertyValue("--pb-vue-offset")) return;
     if (lastOffsetPx) {
       root.style.setProperty("--pb-vue-offset", `${lastOffsetPx}px`);
     }
-    root.style.setProperty("--pb-footer-h", `${lastFooterH}px`);
     scheduleVueOffsetSync();
   });
   styleObserver.observe(root, { attributes: true, attributeFilter: ["style"] });
@@ -728,7 +698,6 @@ function setupNode(node) {
   function syncVueOffset() {
     if (!root.classList.contains("pb-vue-node")) {
       root.style.removeProperty("--pb-node-h");
-      root.style.removeProperty("--pb-footer-h");
       return;
     }
 
@@ -754,13 +723,6 @@ function setupNode(node) {
       requestAnimationFrame(() => requestAnimationFrame(() => syncVueOffset()));
     }
 
-    // 原生“显示高级输入”按钮渲染在节点底部且 z-index 为负，
-    // 按其高度给面板底部预留空间；旧版前端没有该按钮时保持 0。
-    // 按钮暂时缺失/未渲染时沿用上次实测值，避免边距跳变
-    const footer = nodeEl.querySelector('[data-part="node-footer"]');
-    if (footer && footer.offsetHeight) lastFooterH = footer.offsetHeight;
-    root.style.setProperty("--pb-footer-h", `${lastFooterH}px`);
-
     const nodeRect = nodeEl.getBoundingClientRect();
     const rootRect = root.getBoundingClientRect();
     if (!nodeRect.height || !rootRect.height) return;
@@ -774,23 +736,21 @@ function setupNode(node) {
     const offset = Math.min(200, Math.max(24, Math.round(topDelta + 6)));
     root.style.setProperty("--pb-vue-offset", `${offset}px`);
     lastOffsetPx = offset;
-    // 顶部偏移或底部按钮高度变化（含首次挂载、字号切换、高级输出切换）后，
-    // 同步把节点高度补到新下限，避免面板 CSS min-height 向下侵入按钮区
+    // 顶部偏移变化（首次挂载、字号切换、列表输出开关增删插槽）后，
+    // 同步把节点高度补到新下限，避免面板 CSS min-height 兜底时底边超出节点
     clampVueNodeHeight();
   }
 
   // 节点整体最小高度 = 面板顶部偏移 + 面板最小可用高(380，与 CSS
-  // min-height 一致) + 底部按钮高。让节点下限与面板布局约束保持一致：
-  // 手动拖到最小高度时，面板恰好 380、底部边距恰好一个按钮高；切换高级
-  // 输入增删插槽后偏移增大，下限同步增大，节点被顶到新下限，底部边距
-  // 两态一致。
+  // min-height 一致)。让节点下限与面板布局约束保持一致：
+  // 手动拖到最小高度时，面板恰好 380；切换列表输出增删插槽后偏移增大，
+  // 下限同步增大，节点被顶到新下限。
   function vueMinNodeHeight() {
     if (!root.classList.contains("pb-vue-node")) return 0;
     const offset = parseFloat(root.style.getPropertyValue("--pb-vue-offset")) || 0;
-    const footerH = parseFloat(root.style.getPropertyValue("--pb-footer-h")) || 0;
     // 首次测量完成前不施加限制，避免用错误初值钳制节点
     if (!offset) return 0;
-    return offset + 380 + footerH;
+    return offset + 380;
   }
 
   // 插槽增删导致布局变化后（rAF 重测完偏移），把节点顶到新下限。
@@ -1020,7 +980,6 @@ function setupNode(node) {
     applyTheme(light);
     syncVueOffset();
     syncSettingsFromStorage();
-    syncGraphListener();
     syncListOutputs();
   };
   registerLayoutSync(syncLayout);
@@ -1032,13 +991,6 @@ function setupNode(node) {
     window.removeEventListener("pointerup", finishSearchExpand);
     window.removeEventListener("pointercancel", finishSearchExpand);
     window.removeEventListener("mouseup", finishSearchExpand);
-    if (graphEvents?.removeEventListener) {
-      graphEvents.removeEventListener(
-        "node:property:changed",
-        onGraphNodePropertyChanged
-      );
-    }
-    graphEvents = null;
     if (vueOffsetRaf) {
       cancelAnimationFrame(vueOffsetRaf);
       vueOffsetRaf = 0;
@@ -1072,7 +1024,6 @@ function setupNode(node) {
   const originalOnAdded = node.onAdded;
   node.onAdded = function () {
     const result = originalOnAdded?.apply(this, arguments);
-    syncGraphListener();
     syncListOutputs();
     return result;
   };
@@ -1097,7 +1048,6 @@ function setupNode(node) {
     syncDisabledState();
     syncPanelLayout();
     syncVueOffset();
-    syncGraphListener();
     syncListOutputs();
     return result;
   };

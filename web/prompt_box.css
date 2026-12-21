@@ -97,11 +97,10 @@
 }
 
 /* Nodes 2.0（Vue 节点）：高度跟随节点，同时限制最小高度，避免被列表内容撑高 */
-/* --pb-footer-h：底部原生“显示高级输入”按钮高度，由 JS 实测写入，避免面板盖住按钮 */
 .pb-root.pb-vue-node {
   --pb-node-h: var(--node-height, calc(380px + var(--pb-vue-offset, 82px)));
-  height: calc(var(--pb-node-h) - var(--pb-vue-offset, 82px) - var(--pb-footer-h, 0px));
-  max-height: calc(var(--pb-node-h) - var(--pb-vue-offset, 82px) - var(--pb-footer-h, 0px));
+  height: calc(var(--pb-node-h) - var(--pb-vue-offset, 82px));
+  max-height: calc(var(--pb-node-h) - var(--pb-vue-offset, 82px));
   min-height: 380px;
 }
 
