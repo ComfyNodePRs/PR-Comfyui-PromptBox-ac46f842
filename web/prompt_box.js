@@ -110,6 +110,9 @@ function setupNode(node) {
   const idWidget = node.widgets?.find((w) => w.name === "selected_id");
   const negativeTextWidget = node.widgets?.find((w) => w.name === "negative_text");
   const loraPositionWidget = node.widgets?.find((w) => w.name === "lora_position");
+  const listOutputsWidget = node.widgets?.find(
+    (w) => w.name === "show_list_outputs"
+  );
   hideWidget(textWidget);
   hideWidget(idWidget);
   hideWidget(negativeTextWidget);
@@ -252,8 +255,17 @@ function setupNode(node) {
     }
   }
 
+  function readListOutputsEnabled() {
+    if (!listOutputsWidget) return true;
+    const value = listOutputsWidget.value;
+    if (typeof value === "boolean") return value;
+    if (value === "true" || value === "1") return true;
+    if (value === "false" || value === "0") return false;
+    return true;
+  }
+
   function shouldShowListOutputs() {
-    return Boolean(node.showAdvanced) || isAlwaysShowAdvanced();
+    return readListOutputsEnabled();
   }
 
   // 切换“显示高级输入”会增删 list 输出插槽，插槽行高把面板顶边往下/往上推，
@@ -275,7 +287,7 @@ function setupNode(node) {
     const detail = event?.detail;
     if (!detail || detail.property !== "showAdvanced") return;
     if (String(detail.nodeId) !== String(node.id)) return;
-    syncListOutputs();
+    scheduleVueOffsetSync();
   }
 
   function syncGraphListener() {
@@ -335,6 +347,16 @@ function setupNode(node) {
       app.graph?.setDirtyCanvas?.(true, true);
       scheduleVueOffsetSync();
     }
+  }
+
+  // “列表输出”高级开关变化时同步输出插槽显隐
+  if (listOutputsWidget) {
+    const originalListOutputsCallback = listOutputsWidget.callback;
+    listOutputsWidget.callback = function (...args) {
+      const result = originalListOutputsCallback?.apply(this, args);
+      syncListOutputs();
+      return result;
+    };
   }
 
   // 设置存在 localStorage 且按节点实例读入：一个节点改了设置，其余节点

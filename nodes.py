@@ -51,6 +51,13 @@ class PromptBox(io.ComfyNode):
                     tooltip="由节点面板的设置界面控制",
                     advanced=True,
                 ),
+                io.Boolean.Input(
+                    "show_list_outputs",
+                    display_name="列表输出",
+                    default=True,
+                    advanced=True,
+                    tooltip="是否显示正向/负向提示词列表和 list长度 输出",
+                ),
                 io.Autogrow.Input(
                     "lora_triggers",
                     template=io.Autogrow.TemplateNames(
@@ -102,6 +109,7 @@ class PromptBox(io.ComfyNode):
         negative_text="",
         selected_id=0,
         lora_position="开头",
+        show_list_outputs=True,
         lora_triggers=None,
     ) -> io.NodeOutput:
         prompt = str(cls._unwrap(prompt_text, "") or "")
