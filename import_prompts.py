@@ -9,7 +9,7 @@ r"""批量导入提示词到 PromptBox 数据库。
             <子项名>.jpg        与 md 同名的图片 = 该子项的缩略图（可选）
 
 规则：
-- 文件夹/文件名开头的数字排序前缀（如 001_、01_）默认去掉，--keep-prefix 保留
+- 文件夹/文件名开头的数字排序前缀（如 001_、01_）默认保留，--strip-prefix 去掉
 - 只有一个 md 的文件夹：单个子项，子标题留空；多个 md 时子标题 = 文件名
 - 图片按短边 512 压缩后存入 PromptBox 缩略图目录（与面板上传同一规则）
 - 同分类下标题已存在的卡片默认跳过，--force 强制导入（允许重名）
@@ -189,7 +189,12 @@ def main() -> int:
     parser.add_argument("source", help="源目录（每个子文件夹是一张卡片）")
     parser.add_argument("--category", default="导入", help="统一分类名（默认：导入）")
     parser.add_argument("--group", default="", help="统一分组名（默认：不分组；不存在会自动创建）")
-    parser.add_argument("--keep-prefix", action="store_true", help="保留名称开头的数字前缀")
+    parser.add_argument(
+        "--strip-prefix",
+        action="store_true",
+        help="去掉名称开头的数字前缀（默认保留）",
+    )
+    parser.add_argument("--keep-prefix", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--force", action="store_true", help="同分类同名卡片也导入（默认跳过）")
     parser.add_argument("--dry-run", action="store_true", help="只打印导入计划，不写入")
     parser.add_argument("--no-backup", action="store_true", help="跳过导入前的数据库备份")
@@ -210,7 +215,7 @@ def main() -> int:
     os.makedirs(THUMB_DIR, exist_ok=True)
     storage.get_thumbnail_dir = lambda: THUMB_DIR
 
-    cards, warnings = collect_cards(source, args.keep_prefix)
+    cards, warnings = collect_cards(source, not args.strip_prefix)
     for warning in warnings:
         print(f"  [警告] {warning}")
     if not cards:
