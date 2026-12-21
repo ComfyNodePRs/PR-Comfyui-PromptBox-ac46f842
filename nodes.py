@@ -56,7 +56,7 @@ class PromptBox(io.ComfyNode):
                     display_name="列表输出",
                     default=True,
                     advanced=True,
-                    tooltip="是否显示正向/负向提示词列表和 list长度 输出",
+                    tooltip="开启后正向/负向提示词输出切换为全部子项列表",
                 ),
                 io.Autogrow.Input(
                     "lora_triggers",
@@ -69,10 +69,8 @@ class PromptBox(io.ComfyNode):
                 ),
             ],
             outputs=[
-                io.String.Output(display_name="正向提示词"),
-                io.String.Output(display_name="负向提示词"),
-                io.String.Output(display_name="正向提示词list", is_output_list=True),
-                io.String.Output(display_name="负向提示词list", is_output_list=True),
+                io.String.Output(display_name="正向提示词", is_output_list=True),
+                io.String.Output(display_name="负向提示词", is_output_list=True),
                 io.Int.Output(display_name="list长度"),
             ],
         )
@@ -179,13 +177,14 @@ class PromptBox(io.ComfyNode):
 
         prompt = _apply_trigger(prompt)
         positive_list = [_apply_trigger(item) for item in positive_list]
-        return io.NodeOutput(
-            prompt,
-            negative,
-            positive_list,
-            negative_list,
-            len(positive_list),
-        )
+
+        show_lists = cls._unwrap(show_list_outputs, True)
+        if isinstance(show_lists, str):
+            show_lists = show_lists.strip().lower() not in ("", "0", "false", "off")
+        list_length = len(positive_list)
+        if show_lists:
+            return io.NodeOutput(positive_list, negative_list, list_length)
+        return io.NodeOutput([prompt], [negative], list_length)
 
 
 NODE_CLASS_MAPPINGS = {

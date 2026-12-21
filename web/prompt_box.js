@@ -26,31 +26,8 @@ import {
 
 const NODE_TYPE = "PromptBox";
 
-const LIST_OUTPUT_NAMES = ["正向提示词list", "负向提示词list", "list长度"];
-
-function isListOutputSlot(slot) {
-  if (!slot) return false;
-  const text = `${slot.name || ""} ${slot.label || ""} ${slot.localized_name || ""}`;
-  return LIST_OUTPUT_NAMES.some((name) => text.includes(name)) || /list/i.test(text);
-}
-
-function snapshotOutputDef(slot) {
-  const extra = {};
-  for (const key of [
-    "label",
-    "localized_name",
-    "tooltip",
-    "shape",
-    "color",
-    "color_on",
-    "color_off",
-    "dir",
-    "nameLocked",
-  ]) {
-    if (slot[key] !== undefined) extra[key] = slot[key];
-  }
-  return { name: slot.name, type: slot.type, extra };
-}
+const LIST_OUTPUT_LABELS = ["正向提示词list", "负向提示词list"];
+const BASE_OUTPUT_LABELS = ["正向提示词", "负向提示词"];
 
 // 所有节点实例共享一个布局同步定时器：轮询全局只有一个，主题探测每轮也只做一次
 const layoutSyncTasks = new Set();
@@ -170,19 +147,6 @@ function setupNode(node) {
       : "开头",
   };
 
-  // 记录两个 list 输出的原始定义，隐藏后可按原样恢复（保留显示名与列表形状）
-  const currentOutputs = Array.isArray(node.outputs) ? node.outputs : [];
-  const matchedListDefs = currentOutputs
-    .filter(isListOutputSlot)
-    .map(snapshotOutputDef);
-  const listOutputDefs = matchedListDefs.length
-    ? matchedListDefs
-    : LIST_OUTPUT_NAMES.map((name) => ({
-        name,
-        type: name === "list长度" ? "INT" : "STRING",
-        extra: { localized_name: name },
-      }));
-
   const root = document.createElement("div");
   root.className = "pb-root";
   root.innerHTML = PANEL_HTML;
@@ -264,9 +228,7 @@ function setupNode(node) {
     return true;
   }
 
-  function shouldShowListOutputs() {
-    return readListOutputsEnabled();
-  }
+
 
   // 切换“显示高级输入”会增删 list 输出插槽，插槽行高把面板顶边往下/往上推，
   // --pb-vue-offset 若等 800ms 轮询才刷新，底部会先错位再跳回（跳变）。
@@ -308,41 +270,65 @@ function setupNode(node) {
     }
   }
 
+  function isListLengthSlot(slot) {
+    if (!slot) return false;
+    const text = `${slot.name || ""} ${slot.label || ""} ${slot.localized_name || ""}`;
+    return text.includes("list长度");
+  }
+
+  // 前两个提示词插槽始终保留，只根据“列表输出”开关切换显示名和输出内容；
+  // list长度插槽仅在开启“列表输出”时显示
   function syncListOutputs() {
     const outputs = Array.isArray(node.outputs) ? node.outputs : [];
-    if (shouldShowListOutputs()) {
-      const presentNames = new Set(
-        outputs.filter(isListOutputSlot).map((slot) => slot.name)
-      );
-      let changed = false;
-      for (const def of listOutputDefs) {
-        if (presentNames.has(def.name)) continue;
-        if (typeof node.addOutput === "function") {
-          node.addOutput(def.name, def.type, { ...def.extra });
-        } else {
-          outputs.push({ name: def.name, type: def.type, ...def.extra });
-        }
-        changed = true;
+    const enabled = readListOutputsEnabled();
+    const labels = enabled ? LIST_OUTPUT_LABELS : BASE_OUTPUT_LABELS;
+    let labelChanged = false;
+    for (let i = 0; i < Math.min(outputs.length, labels.length); i += 1) {
+      const slot = outputs[i];
+      if (!slot) continue;
+      if (slot.label !== labels[i] || slot.localized_name !== labels[i]) {
+        slot.label = labels[i];
+        slot.localized_name = labels[i];
+        labelChanged = true;
       }
-      if (changed) {
-        node.setDirtyCanvas?.(true, true);
-        app.graph?.setDirtyCanvas?.(true, true);
-        scheduleVueOffsetSync();
-      }
-      return;
     }
 
-    let changed = false;
-    for (let i = outputs.length - 1; i >= 0; i -= 1) {
-      if (!isListOutputSlot(outputs[i])) continue;
-      if (typeof node.removeOutput === "function") {
-        node.removeOutput(i);
-      } else {
-        outputs.splice(i, 1);
+    let structureChanged = false;
+    if (enabled) {
+      if (!outputs.some(isListLengthSlot)) {
+        if (typeof node.addOutput === "function") {
+          node.addOutput("list长度", "INT", {
+            label: "list长度",
+            localized_name: "list长度",
+          });
+        } else {
+          outputs.push({
+            name: "list长度",
+            type: "INT",
+            label: "list长度",
+            localized_name: "list长度",
+          });
+        }
+        structureChanged = true;
       }
-      changed = true;
+    } else {
+      for (let i = outputs.length - 1; i >= 0; i -= 1) {
+        if (!isListLengthSlot(outputs[i])) continue;
+        if (typeof node.removeOutput === "function") {
+          node.removeOutput(i);
+        } else {
+          outputs.splice(i, 1);
+        }
+        structureChanged = true;
+      }
     }
-    if (changed) {
+
+    if (labelChanged) {
+      node.setDirtyCanvas?.(true, true);
+      app.graph?.setDirtyCanvas?.(true, true);
+      node.graph?.trigger?.("node:slot-label:changed", { nodeId: node.id });
+    }
+    if (structureChanged) {
       node.setDirtyCanvas?.(true, true);
       app.graph?.setDirtyCanvas?.(true, true);
       scheduleVueOffsetSync();
@@ -530,43 +516,6 @@ function setupNode(node) {
     backfillQueue = backfillQueue.then(task).catch(() => {});
   }
 
-  function slotHasConnection(slot, slotIndex) {
-    if (typeof node.isOutputConnected === "function") {
-      return node.isOutputConnected(slotIndex);
-    }
-    if (!slot) return false;
-    const links = slot.links;
-    if (Array.isArray(links)) return links.length > 0;
-    if (links && typeof links === "object") {
-      if (typeof links.size === "number") return links.size > 0;
-      if (Object.keys(links).length > 0) return true;
-    }
-    if (slot.link != null) return true;
-    const graphLinks = node.graph?.links;
-    if (graphLinks && typeof graphLinks.values === "function") {
-      for (const link of graphLinks.values()) {
-        if (
-          link &&
-          Number(link.origin_id) === Number(node.id) &&
-          Number(link.origin_slot) === slotIndex
-        ) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  function hasListOutputConnected() {
-    const outputs = Array.isArray(node.outputs) ? node.outputs : [];
-    for (let i = 0; i < outputs.length; i += 1) {
-      if (isListOutputSlot(outputs[i]) && slotHasConnection(outputs[i], i)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   async function uploadGeneratedImage(info) {
     const params = new URLSearchParams({
       filename: info.filename,
@@ -693,7 +642,7 @@ function setupNode(node) {
     if (!Array.isArray(images) || !images.length) return;
     const targetId = Number(state.selectedId) || 0;
     if (!targetId) return;
-    const listMode = hasListOutputConnected();
+    const listMode = readListOutputsEnabled();
     const promptId = detail.prompt_id;
     // 普通输出模式下同一次队列运行里多个保存节点会各发一次 executed，
     // 按 prompt_id 只处理首次；list 模式下循环/子图每项都会发一次，需要逐次处理
