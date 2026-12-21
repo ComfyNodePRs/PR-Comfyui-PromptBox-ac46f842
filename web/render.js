@@ -786,24 +786,33 @@ export function createRenderer(ctx) {
       existing.set(Number(card.dataset.id), card);
     });
 
+    const desired = [];
     for (const prompt of prompts) {
+      const id = Number(prompt.id);
       const signature = promptSignature(prompt);
-      const card = existing.get(Number(prompt.id));
+      const card = existing.get(id);
+      existing.delete(id);
       if (card && card.dataset.signature === signature) {
-        body.appendChild(card);
-        existing.delete(Number(prompt.id));
-        continue;
-      }
-      const next = buildCard(prompt);
-      if (card) {
-        card.replaceWith(next);
+        desired.push(card);
       } else {
-        body.appendChild(next);
+        // 内容/激活子项变化时需要重建卡片，先移除旧节点，稍后按目标顺序插入
+        card?.remove();
+        desired.push(buildCard(prompt));
       }
-      existing.delete(Number(prompt.id));
     }
 
     existing.forEach((card) => card.remove());
+
+    // 按目标顺序就地重排：之前逐个 appendChild 会把未变化的卡片先移到末尾，
+    // 导致被替换的新卡片留在开头，切换子项后条目跳到列表第一位
+    let cursor = body.firstElementChild;
+    for (const card of desired) {
+      if (card === cursor) {
+        cursor = cursor.nextElementSibling;
+      } else {
+        body.insertBefore(card, cursor);
+      }
+    }
   }
 
   function updateSectionEntry(el, section) {
