@@ -94,12 +94,6 @@ function setupNode(node) {
   hideWidget(idWidget);
   hideWidget(negativeTextWidget);
   hideWidget(loraPositionWidget);
-  // 借助 ComfyUI 原生“高级输入”开关控制 list 输出显隐：
-  // 把一个始终隐藏的控件标为高级，Vue 节点底部会出现“显示高级输入”按钮，
-  // 经典画布模式则在节点右键菜单出现“Show Advanced”项
-  const advancedAnchor =
-    loraPositionWidget || textWidget || idWidget || negativeTextWidget;
-  if (advancedAnchor) advancedAnchor.advanced = true;
 
   const savedSort = window.localStorage.getItem(SORT_KEY);
   const savedFontSize = window.localStorage.getItem(FONT_SIZE_KEY) || "default";
@@ -196,27 +190,6 @@ function setupNode(node) {
     window.localStorage.setItem(LORA_POSITION_KEY, position);
     // 位置通过隐藏控件传给后端节点执行时拼接
     if (loraPositionWidget) loraPositionWidget.value = position;
-  }
-
-  function isAlwaysShowAdvanced() {
-    try {
-      if (
-        app.extensionManager?.setting?.get?.(
-          "Comfy.Node.AlwaysShowAdvancedWidgets"
-        )
-      ) {
-        return true;
-      }
-    } catch {}
-    try {
-      return Boolean(
-        app.ui?.settings?.getSettingValue?.(
-          "Comfy.Node.AlwaysShowAdvancedWidgets"
-        )
-      );
-    } catch {
-      return false;
-    }
   }
 
   function readListOutputsEnabled() {

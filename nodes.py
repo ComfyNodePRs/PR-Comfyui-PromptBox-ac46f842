@@ -49,13 +49,11 @@ class PromptBox(io.ComfyNode):
                     options=["开头", "结尾"],
                     default="开头",
                     tooltip="由节点面板的设置界面控制",
-                    advanced=True,
                 ),
                 io.Boolean.Input(
                     "show_list_outputs",
                     display_name="列表输出",
                     default=True,
-                    advanced=True,
                     tooltip="开启后正向/负向提示词输出切换为全部子项列表",
                 ),
                 io.Autogrow.Input(
