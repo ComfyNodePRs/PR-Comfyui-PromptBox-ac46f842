@@ -3,6 +3,7 @@ import { api as comfyApi } from "../../scripts/api.js";
 import {
   getCategories,
   getGroups,
+  getPrompt,
   getTags,
   listPrompts,
   setPromptThumbnail,
@@ -493,49 +494,170 @@ function setupNode(node) {
   }
 
   // ---- 生成图自动回填缩略图 ----
-  // 监听 ComfyUI 的 executed 事件：一批图生成完后，若当前选中的提示词没有缩略图，
-  // 抓第一张生成图走既有上传流程（压缩后存入缩略图目录）再回填
+  // 监听 ComfyUI 的 executed 事件：一批图生成完后自动回填缩略图
+  // 普通输出模式只回填当前激活子项；连接了 list 输出时按子项顺序逐个回填
   const handledPromptIds = new Set();
-  let autoThumbRunning = false;
+  let backfillQueue = Promise.resolve();
+  // list 模式下同一轮运行可能由循环/子图逐项触发多次 executed，
+  // 只认首个保存节点（display_node 相同）的事件，避免多个保存节点重复回填
+  let listRunPromptId = null;
+  let listRunBaseNode = null;
+  let listRunEventIndex = 0;
 
-  async function backfillThumbnail(images) {
-    if (autoThumbRunning) return;
-    const targetId = Number(state.selectedId) || 0;
+  function enqueueBackfill(task) {
+    backfillQueue = backfillQueue.then(task).catch(() => {});
+  }
+
+  function slotHasConnection(slot, slotIndex) {
+    if (typeof node.isOutputConnected === "function") {
+      return node.isOutputConnected(slotIndex);
+    }
+    if (!slot) return false;
+    const links = slot.links;
+    if (Array.isArray(links)) return links.length > 0;
+    if (links && typeof links === "object") {
+      if (typeof links.size === "number") return links.size > 0;
+      if (Object.keys(links).length > 0) return true;
+    }
+    if (slot.link != null) return true;
+    const graphLinks = node.graph?.links;
+    if (graphLinks && typeof graphLinks.values === "function") {
+      for (const link of graphLinks.values()) {
+        if (
+          link &&
+          Number(link.origin_id) === Number(node.id) &&
+          Number(link.origin_slot) === slotIndex
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function hasListOutputConnected() {
+    const outputs = Array.isArray(node.outputs) ? node.outputs : [];
+    for (let i = 0; i < outputs.length; i += 1) {
+      if (isListOutputSlot(outputs[i]) && slotHasConnection(outputs[i], i)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function uploadGeneratedImage(info) {
+    const params = new URLSearchParams({
+      filename: info.filename,
+      subfolder: info.subfolder || "",
+      type: info.type || "output",
+    });
+    const response = await comfyApi.fetchApi(`/view?${params}`);
+    if (!response.ok) return "";
+    const blob = await response.blob();
+    const file = new File([blob], info.filename, {
+      type: blob.type || "image/png",
+    });
+    const result = await uploadImage(file);
+    return String(result?.url || "").trim();
+  }
+
+  async function backfillListThumbnails(
+    targetId,
+    prompt,
+    images,
+    expanded,
+    eventIndex
+  ) {
+    const detail = (await getPrompt(targetId)).prompt;
+    const variants = Array.isArray(detail?.variants) ? detail.variants : [];
+    if (!variants.length) return;
+
+    let activeChanged = false;
+    if (expanded) {
+      // 循环/子图展开时每个子项单独发一次 executed，事件顺序对应子项顺序；
+      // 已有缩略图的子项直接跳过，不能把后面的图错填到它上面
+      const index = eventIndex;
+      if (index < 0 || index >= variants.length) return;
+      if (String(variants[index]?.thumbnail || "").trim()) return;
+      const url = await uploadGeneratedImage(images[0]);
+      if (!url) return;
+      const updated = await setPromptThumbnail(targetId, url, index);
+      if (index === Number(prompt.active_index || 0)) {
+        prompt.thumbnail = updated?.prompt?.thumbnail || url;
+        activeChanged = true;
+      }
+    } else {
+      // 单次 executed 包含整个列表的生成图，每个子项取对应批次的第 1 张；
+      // 列表输出包含所有子项，映射按完整子项顺序计算，已有缩略图的跳过
+      const step = Math.max(1, Math.floor(images.length / variants.length));
+      for (let index = 0; index < variants.length; index += 1) {
+        if (String(variants[index]?.thumbnail || "").trim()) continue;
+        const info = images[index * step];
+        if (!info) continue;
+        const url = await uploadGeneratedImage(info);
+        if (!url) continue;
+        const updated = await setPromptThumbnail(targetId, url, index);
+        if (index === Number(prompt.active_index || 0)) {
+          prompt.thumbnail = updated?.prompt?.thumbnail || url;
+          activeChanged = true;
+        }
+      }
+    }
+    if (activeChanged) ctx.renderList();
+  }
+
+  async function backfillSingleThumbnail(targetId, prompt, images) {
+    if (String(prompt.thumbnail || "").trim()) return;
+    const url = await uploadGeneratedImage(images[0]);
+    if (!url) return;
+    // 异步等待期间用户可能已手动设置了缩略图，回填前再确认一次
+    if (String(prompt.thumbnail || "").trim()) return;
+
+    const updated = await setPromptThumbnail(targetId, url);
+    prompt.thumbnail = updated?.prompt?.thumbnail || url;
+    ctx.renderList();
+  }
+
+  async function backfillThumbnail(images, info) {
+    const targetId = Number(info.targetId) || 0;
     if (!targetId) return;
     // 本地列表里找不到（被筛选条件排除）时无法判断它有没有缩略图，保守跳过
     const prompt = state.prompts.find((item) => Number(item.id) === targetId);
-    if (!prompt || String(prompt.thumbnail || "").trim()) return;
+    if (!prompt) return;
+    const validImages = images.filter((item) => item && item.filename);
+    if (!validImages.length) return;
 
-    const info = images.find((item) => item && item.filename);
-    if (!info) return;
-
-    autoThumbRunning = true;
-    try {
-      const params = new URLSearchParams({
-        filename: info.filename,
-        subfolder: info.subfolder || "",
-        type: info.type || "output",
-      });
-      const response = await comfyApi.fetchApi(`/view?${params}`);
-      if (!response.ok) return;
-      const blob = await response.blob();
-      const file = new File([blob], info.filename, {
-        type: blob.type || "image/png",
-      });
-      const result = await uploadImage(file);
-      const url = String(result?.url || "").trim();
-      if (!url) return;
-      // 异步等待期间用户可能已手动设置了缩略图，回填前再确认一次
-      if (String(prompt.thumbnail || "").trim()) return;
-
-      const updated = await setPromptThumbnail(targetId, url);
-      prompt.thumbnail = updated?.prompt?.thumbnail || url;
-      ctx.renderList();
-    } catch {
-      // 自动回填失败静默处理，不打断生成流程
-    } finally {
-      autoThumbRunning = false;
+    if (!info.listMode) {
+      await backfillSingleThumbnail(targetId, prompt, validImages);
+      return;
     }
+
+    const promptId = info.promptId || "__default__";
+    const rawNode = String(info.node || "");
+    let baseNode = String(info.displayNode || rawNode);
+    // 循环/子图展开节点形如 43.0.0.0_55，其基础保存节点是末尾的 55
+    if (/^\d+(?:\.\d+)+_\d+$/.test(rawNode)) {
+      baseNode = rawNode.slice(rawNode.lastIndexOf("_") + 1);
+    }
+    if (promptId !== listRunPromptId) {
+      listRunPromptId = promptId;
+      listRunBaseNode = baseNode;
+      listRunEventIndex = 0;
+    } else if (baseNode && listRunBaseNode && baseNode !== listRunBaseNode) {
+      return;
+    }
+    let eventIndex = 0;
+    if (info.expanded) {
+      eventIndex = listRunEventIndex;
+      listRunEventIndex += 1;
+    }
+    await backfillListThumbnails(
+      targetId,
+      prompt,
+      validImages,
+      info.expanded,
+      eventIndex
+    );
   }
 
   function onExecuted(event) {
@@ -547,15 +669,33 @@ function setupNode(node) {
     const output = detail?.output || {};
     const images = output.images || output.gifs;
     if (!Array.isArray(images) || !images.length) return;
-    // 同一次队列运行里多个保存节点会各发一次 executed，按 prompt_id 只处理首次
+    const targetId = Number(state.selectedId) || 0;
+    if (!targetId) return;
+    const listMode = hasListOutputConnected();
     const promptId = detail.prompt_id;
-    if (promptId) {
+    // 普通输出模式下同一次队列运行里多个保存节点会各发一次 executed，
+    // 按 prompt_id 只处理首次；list 模式下循环/子图每项都会发一次，需要逐次处理
+    if (!listMode && promptId) {
       if (handledPromptIds.has(promptId)) return;
       // 集合定期修剪，避免长时间运行无限增长
       if (handledPromptIds.size > 50) handledPromptIds.clear();
       handledPromptIds.add(promptId);
     }
-    backfillThumbnail(images);
+    const nodeText = String(detail.node || "");
+    const info = {
+      listMode,
+      targetId,
+      promptId,
+      node: detail.node,
+      displayNode: detail.display_node,
+      expanded: Boolean(
+        nodeText &&
+          ((detail.display_node &&
+            nodeText !== String(detail.display_node)) ||
+            /^\d+(?:\.\d+)+_\d+$/.test(nodeText))
+      ),
+    };
+    enqueueBackfill(() => backfillThumbnail(images, info));
   }
 
   comfyApi.addEventListener("executed", onExecuted);

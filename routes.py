@@ -265,7 +265,16 @@ async def set_prompt_thumbnail(request: web.Request) -> web.Response:
         return _error("请求体必须是 JSON")
 
     thumbnail = str(data.get("thumbnail") or "").strip()
-    item = storage.set_prompt_thumbnail(prompt_id, thumbnail)
+    raw_index = data.get("index")
+    variant_index = None
+    if raw_index is not None:
+        try:
+            variant_index = int(raw_index)
+        except (TypeError, ValueError):
+            return _error("无效的子项序号")
+        if variant_index < 0:
+            return _error("无效的子项序号")
+    item = storage.set_prompt_thumbnail(prompt_id, thumbnail, variant_index)
     if item is None:
         return _error("提示词不存在", status=404)
 

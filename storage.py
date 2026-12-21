@@ -742,19 +742,28 @@ def set_prompt_active_index(
     return "ok", get_prompt(prompt_id)
 
 
-def set_prompt_thumbnail(prompt_id: int, thumbnail: str) -> dict | None:
-    """更新激活子项的缩略图（生成图自动回填用），不触碰 updated_at 以免打乱列表排序。"""
+def set_prompt_thumbnail(
+    prompt_id: int, thumbnail: str, variant_index: int | None = None
+) -> dict | None:
+    """更新子项缩略图（不传 variant_index 时更新激活子项），不触碰 updated_at。"""
     init_db()
 
     thumbnail = (thumbnail or "").strip()[:2048]
     conn = _connect()
     try:
-        cursor = conn.execute(
-            "UPDATE prompt_variants SET thumbnail = ? "
-            "WHERE prompt_id = ? AND position = "
-            "(SELECT active_index FROM prompts WHERE id = ?)",
-            (thumbnail, prompt_id, prompt_id),
-        )
+        if variant_index is None:
+            cursor = conn.execute(
+                "UPDATE prompt_variants SET thumbnail = ? "
+                "WHERE prompt_id = ? AND position = "
+                "(SELECT active_index FROM prompts WHERE id = ?)",
+                (thumbnail, prompt_id, prompt_id),
+            )
+        else:
+            cursor = conn.execute(
+                "UPDATE prompt_variants SET thumbnail = ? "
+                "WHERE prompt_id = ? AND position = ?",
+                (thumbnail, prompt_id, int(variant_index)),
+            )
         if not cursor.rowcount:
             return None
         conn.commit()

@@ -6,7 +6,8 @@ export const API_BASE = "/prompt_box";
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 export async function requestJson(url, options) {
-  const response = await api.fetchApi(url, options);
+  // GET 详情/列表不做浏览器缓存，避免回填缩略图后读到旧数据
+  const response = await api.fetchApi(url, options || { cache: "no-store" });
   const text = await response.text();
   let data = {};
   if (text) {
@@ -73,8 +74,10 @@ export function setPromptFavorite(id, favorite) {
   return jsonRequest(`${API_BASE}/prompts/${id}/favorite`, "PUT", { favorite });
 }
 
-export function setPromptThumbnail(id, thumbnail) {
-  return jsonRequest(`${API_BASE}/prompts/${id}/thumbnail`, "PUT", { thumbnail });
+export function setPromptThumbnail(id, thumbnail, index = null) {
+  const payload = { thumbnail };
+  if (index !== null && index !== undefined) payload.index = index;
+  return jsonRequest(`${API_BASE}/prompts/${id}/thumbnail`, "PUT", payload);
 }
 
 export function setPromptActive(id, index) {
