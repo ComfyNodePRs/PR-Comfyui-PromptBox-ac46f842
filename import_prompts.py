@@ -16,7 +16,7 @@ r"""批量导入提示词到 PromptBox 数据库。
 - --dry-run 只打印导入计划，不写入任何数据
 - 正式导入前自动把数据库备份到 user/PromptBox/backups/（--no-backup 关闭）
 
-用法（在 ComfyUI\custom_nodes\PromptBox 路径下执行）：
+用法（在插件目录 ComfyUI\custom_nodes\Comfyui-PromptBox 下执行）：
     python import_prompts.py "E:\\Workspace\\ComfyUI\\TestData" --category 导入
     python import_prompts.py "E:\\Workspace\\ComfyUI\\TestData" --category 文生图 --group 人物
     python import_prompts.py "E:\\Workspace\\ComfyUI\\TestData" --dry-run
@@ -38,7 +38,7 @@ from datetime import datetime
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PLUGIN_DIR)
 
-# ComfyUI 根目录 = 插件目录上两级（custom_nodes/PromptBox -> custom_nodes -> ComfyUI）
+# ComfyUI 根目录 = 插件目录上两级（custom_nodes/<插件目录> -> custom_nodes -> ComfyUI）
 COMFY_ROOT = os.path.abspath(os.path.join(PLUGIN_DIR, "..", ".."))
 USER_DATA_DIR = os.path.join(COMFY_ROOT, "user", "PromptBox")
 DB_PATH = os.path.join(USER_DATA_DIR, "prompts.db")
@@ -206,7 +206,7 @@ def main() -> int:
         return 1
     if not os.path.isfile(DB_PATH):
         print(f"找不到 PromptBox 数据库：{DB_PATH}")
-        print("请确认脚本位于 custom_nodes/PromptBox 目录内，且 ComfyUI 至少运行过一次。")
+        print("请确认脚本位于插件目录内，且 ComfyUI 至少运行过一次。")
         return 1
 
     # 脚本独立于 ComfyUI 运行，folder_paths 不可用；显式指定数据库与缩略图目录，
