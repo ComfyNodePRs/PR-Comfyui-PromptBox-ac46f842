@@ -6,6 +6,7 @@ import {
   deletePrompt,
   getPrompt,
   getStats,
+  getVersion,
   mergeGroup,
   updateGroup,
   updatePrompt,
@@ -834,19 +835,36 @@ export function createEditor(ctx) {
     els.loraEnd.classList.toggle("pb-seg-btn-active", current === "结尾");
   }
 
+  let aboutVersion = "";
+
+  async function loadAboutVersion() {
+    if (aboutVersion) return;
+    try {
+      const data = await getVersion();
+      aboutVersion = data.version || "-";
+      els.aboutVersion.textContent = aboutVersion;
+    } catch {
+      els.aboutVersion.textContent = "获取失败";
+    }
+  }
+
   function switchSettingsTab(tab) {
     const isStats = tab === "stats";
-    els.statsTitle.textContent = isStats ? "统计" : "设置";
-    els.tabSettings.classList.toggle("pb-tab-active", !isStats);
+    const isAbout = tab === "about";
+    els.statsTitle.textContent = isStats ? "统计" : isAbout ? "关于" : "设置";
+    els.tabSettings.classList.toggle("pb-tab-active", tab === "settings");
     els.tabStats.classList.toggle("pb-tab-active", isStats);
-    els.settingsBody.hidden = isStats;
+    els.tabAbout.classList.toggle("pb-tab-active", isAbout);
+    els.settingsBody.hidden = tab !== "settings";
     els.statsBody.hidden = !isStats;
+    els.aboutBody.hidden = !isAbout;
     els.statsClean.hidden = !isStats;
     syncFontButtons();
     syncThumbButtons();
     syncAutoThumbButtons();
     syncLoraButtons();
     showStatsMessage("");
+    if (isAbout) loadAboutVersion();
   }
 
   function openStats() {
@@ -935,6 +953,7 @@ export function createEditor(ctx) {
     els.statsClose.addEventListener("click", closeStats);
     els.tabSettings.addEventListener("click", () => switchSettingsTab("settings"));
     els.tabStats.addEventListener("click", () => showStatsTab());
+    els.tabAbout.addEventListener("click", () => switchSettingsTab("about"));
 
     for (const [button, value] of [
       [els.fontDefault, "default"],

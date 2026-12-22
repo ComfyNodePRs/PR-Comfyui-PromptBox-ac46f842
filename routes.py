@@ -414,6 +414,13 @@ async def cleanup_thumbnails(request: web.Request) -> web.Response:
     return web.json_response(storage.cleanup_thumbnails())
 
 
+@routes.get("/prompt_box/version")
+async def get_version(request):
+    from . import __version__
+
+    return web.json_response({"version": __version__})
+
+
 @routes.get("/prompt_box/stats")
 async def get_stats(request: web.Request) -> web.Response:
     return web.json_response(storage.get_stats())

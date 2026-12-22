@@ -58,6 +58,10 @@ export function getStats() {
   return requestJson(`${API_BASE}/stats`);
 }
 
+export function getVersion() {
+  return requestJson(`${API_BASE}/version`);
+}
+
 export function getPrompt(id) {
   return requestJson(`${API_BASE}/prompts/${id}`);
 }

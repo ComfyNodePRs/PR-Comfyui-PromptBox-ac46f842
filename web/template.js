@@ -146,6 +146,7 @@ export const PANEL_HTML = `
       <div class="pb-tabs">
         <button class="pb-tab pb-tab-settings pb-tab-active" type="button">设置</button>
         <button class="pb-tab pb-tab-stats" type="button">统计</button>
+        <button class="pb-tab pb-tab-about" type="button">关于</button>
       </div>
       <div class="pb-settings-body pb-tab-panel">
         <div class="pb-settings-row">
@@ -190,6 +191,15 @@ export const PANEL_HTML = `
             <button class="pb-seg-btn pb-lora-start" type="button">开头</button>
             <button class="pb-seg-btn pb-lora-end" type="button">结尾</button>
           </div>
+        </div>
+      </div>
+      <div class="pb-about-body pb-settings-body pb-tab-panel" hidden>
+        <div class="pb-settings-row">
+          <div class="pb-settings-info">
+            <span class="pb-settings-label">PromptBox 版本</span>
+            <span class="pb-settings-desc">当前安装的插件版本号</span>
+          </div>
+          <span class="pb-about-version">-</span>
         </div>
       </div>
       <div class="pb-stats-body pb-tab-panel" hidden>
@@ -310,7 +320,10 @@ export function queryElements(root) {
     statsTitle: root.querySelector(".pb-stats-title"),
     tabSettings: root.querySelector(".pb-tab-settings"),
     tabStats: root.querySelector(".pb-tab-stats"),
+    tabAbout: root.querySelector(".pb-tab-about"),
     settingsBody: root.querySelector(".pb-settings-body"),
+    aboutBody: root.querySelector(".pb-about-body"),
+    aboutVersion: root.querySelector(".pb-about-version"),
     statsBody: root.querySelector(".pb-stats-body"),
     fontDefault: root.querySelector(".pb-font-default"),
     fontMd: root.querySelector(".pb-font-md"),

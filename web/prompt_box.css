@@ -811,6 +811,13 @@
   font-size: calc(12px * var(--pb-font-scale));
 }
 
+.pb-about-version {
+  flex: 0 0 auto;
+  font-size: calc(15px * var(--pb-font-scale));
+  font-weight: 600;
+  color: var(--pb-text);
+}
+
 .pb-seg {
   flex: 0 0 auto;
   display: inline-flex;
