@@ -139,6 +139,7 @@ function setupNode(node) {
     loraPosition: ["开头", "结尾"].includes(savedLoraPosition)
       ? savedLoraPosition
       : "开头",
+    listScrollTop: 0,
   };
 
   const root = document.createElement("div");
@@ -146,6 +147,69 @@ function setupNode(node) {
   root.innerHTML = PANEL_HTML;
 
   const els = queryElements(root);
+
+  // 切换工作流标签时节点 DOM 会隐藏或重挂载，浏览器会把列表 scrollTop 归零。
+  // 记住用户实际滚动到的位置，节点重新可见后恢复。
+  let listVisible = false;
+  let listScrollRestoreFrame = 0;
+  let listScrollUnlockFrame = 0;
+  let listScrollRestoring = false;
+  let listScrollNeedsRestore = false;
+
+  function isListRendered() {
+    return els.list.isConnected && els.list.clientHeight > 0;
+  }
+
+  function rememberListScroll() {
+    if (listScrollRestoring || listScrollNeedsRestore || !isListRendered()) return;
+    state.listScrollTop = els.list.scrollTop;
+  }
+
+  // 立即恢复滚动位置。ResizeObserver / MutationObserver 回调都发生在浏览器绘制前，
+  // 在这里同步写入 scrollTop 才能避免切回标签时先闪一帧顶部内容再跳回
+  function restoreListScrollNow() {
+    if (!isListRendered()) return false;
+    const target = Math.min(
+      state.listScrollTop,
+      Math.max(0, els.list.scrollHeight - els.list.clientHeight)
+    );
+    listScrollNeedsRestore = false;
+    if (Math.abs(els.list.scrollTop - target) < 1) return true;
+    listScrollRestoring = true;
+    els.list.scrollTop = target;
+    if (!listScrollUnlockFrame) {
+      listScrollUnlockFrame = window.requestAnimationFrame(() => {
+        listScrollUnlockFrame = 0;
+        listScrollRestoring = false;
+      });
+    }
+    return true;
+  }
+
+  function scheduleListScrollRestore() {
+    listScrollNeedsRestore = true;
+    if (restoreListScrollNow()) {
+      if (listScrollRestoreFrame) {
+        cancelAnimationFrame(listScrollRestoreFrame);
+        listScrollRestoreFrame = 0;
+      }
+      return;
+    }
+    if (listScrollRestoreFrame) return;
+    let attempts = 0;
+    const run = () => {
+      listScrollRestoreFrame = 0;
+      if (restoreListScrollNow()) return;
+      // 重挂载后布局可能分帧稳定，连续等待几帧再恢复
+      if (attempts < 30) {
+        attempts += 1;
+        listScrollRestoreFrame = window.requestAnimationFrame(run);
+      }
+    };
+    listScrollRestoreFrame = window.requestAnimationFrame(run);
+  }
+
+  els.list.addEventListener("scroll", rememberListScroll, { passive: true });
 
   // 拖动节点改变宽度（或字号/缩略图比例变化）时，按新宽度动态重排卡片标签；
   // rAF 节流，拖拽过程中每帧最多重排一次
@@ -327,7 +391,13 @@ function setupNode(node) {
 
   // 观察列表宽度：拖动节点改变宽度时动态重排标签，
   // 观察 DOM 元素而非依赖 node.onResize，可同时覆盖经典画布与 Vue Nodes 两种模式
-  const listResizeObserver = new ResizeObserver(scheduleTagRelayout);
+  const listResizeObserver = new ResizeObserver(() => {
+    const visible = els.list.clientHeight > 0;
+    if (!visible) listScrollNeedsRestore = true;
+    if (visible && !listVisible) scheduleListScrollRestore();
+    listVisible = visible;
+    scheduleTagRelayout();
+  });
   listResizeObserver.observe(els.list);
 
   function setStatus(message, ok = false) {
@@ -692,6 +762,7 @@ function setupNode(node) {
       root.style.setProperty("--pb-vue-offset", `${lastOffsetPx}px`);
     }
     scheduleVueOffsetSync();
+    scheduleListScrollRestore();
   });
   styleObserver.observe(root, { attributes: true, attributeFilter: ["style"] });
 
@@ -720,7 +791,12 @@ function setupNode(node) {
     // 预约两帧后重测；rAF 回调里元素已相同，不会重复预约
     if (nodeEl !== lastNodeEl) {
       lastNodeEl = nodeEl;
-      requestAnimationFrame(() => requestAnimationFrame(() => syncVueOffset()));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          syncVueOffset();
+          scheduleListScrollRestore();
+        })
+      );
     }
 
     const nodeRect = nodeEl.getBoundingClientRect();
@@ -995,6 +1071,15 @@ function setupNode(node) {
       cancelAnimationFrame(vueOffsetRaf);
       vueOffsetRaf = 0;
     }
+    if (listScrollRestoreFrame) {
+      cancelAnimationFrame(listScrollRestoreFrame);
+      listScrollRestoreFrame = 0;
+    }
+    if (listScrollUnlockFrame) {
+      cancelAnimationFrame(listScrollUnlockFrame);
+      listScrollUnlockFrame = 0;
+    }
+    els.list.removeEventListener("scroll", rememberListScroll);
     styleObserver.disconnect();
     unregisterLayoutSync(syncLayout);
     listResizeObserver.disconnect();
