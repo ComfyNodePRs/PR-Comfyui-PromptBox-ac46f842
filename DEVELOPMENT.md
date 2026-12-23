@@ -6,13 +6,13 @@
 
 ```text
 PromptBox/
-├── __init__.py          # 插件入口：注册节点、路由、前端目录，__version__
+├── __init__.py          # 节点入口：注册节点、路由、前端目录，__version__
 ├── nodes.py             # ComfyUI V3 节点定义与执行逻辑
 ├── routes.py            # aiohttp HTTP 接口
 ├── storage.py           # SQLite 存储层
 ├── prompt_extract.py    # 从图片 EXIF / 内嵌元数据提取提示词
 ├── import_prompts.py    # 批量导入脚本（独立运行）
-├── pyproject.toml       # 插件元数据与版本号
+├── pyproject.toml       # 节点元数据与版本号
 ├── web/
 │   ├── prompt_box.js    # 节点注册、状态、设置同步、布局与缩略图回填
 │   ├── api.js           # 后端接口封装
@@ -63,7 +63,7 @@ Schema 固定 3 个输出：
 
 ## 数据库设计（storage.py）
 
-数据库位于 `<ComfyUI>/user/PromptBox/prompts.db`，通过 `folder_paths.get_user_directory()` 获取目录，失败时回退到插件目录。使用 SQLite WAL 模式；`storage.get_thumbnail_dir()` 返回 `user/PromptBox/thumbnails`。
+数据库位于 `<ComfyUI>/user/PromptBox/prompts.db`，通过 `folder_paths.get_user_directory()` 获取目录，失败时回退到节点目录。使用 SQLite WAL 模式；`storage.get_thumbnail_dir()` 返回 `user/PromptBox/thumbnails`。
 
 ### 表结构
 
@@ -138,7 +138,7 @@ Schema 固定 3 个输出：
 | GET | `/prompt_box/thumbnail/{filename}` | 读取缩略图 |
 | POST | `/prompt_box/thumbnails/cleanup` | 清理未引用缩略图及空分组 |
 | GET | `/prompt_box/stats` | 统计数据 |
-| GET | `/prompt_box/version` | 当前插件版本号（读取 `__version__`） |
+| GET | `/prompt_box/version` | 当前节点版本号（读取 `__version__`） |
 
 ## 前端架构（web/）
 

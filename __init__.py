@@ -1,4 +1,4 @@
-"""PromptBox：节点内嵌面板的提示词管理插件。"""
+"""PromptBox：内嵌面板的提示词管理节点。"""
 
 from .nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 from . import routes as _routes  # noqa: F401  导入即注册 HTTP 路由

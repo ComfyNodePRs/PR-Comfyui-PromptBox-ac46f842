@@ -1,6 +1,6 @@
 """提示词存储层：基于 SQLite 的增删改查。
 
-数据库文件默认保存在 ComfyUI 的用户目录下，避免升级/覆盖插件时丢失数据。
+数据库文件默认保存在 ComfyUI 的用户目录下，避免升级/覆盖节点时丢失数据。
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ _cached_db_path = None
 
 
 def get_data_dir() -> str:
-    """返回插件的数据目录（优先使用 ComfyUI 用户目录）。"""
+    """返回节点的数据目录（优先使用 ComfyUI 用户目录）。"""
     try:
         import folder_paths
 
@@ -267,7 +267,7 @@ def _now() -> str:
 
 
 def _install_default_thumbnail(filename: str) -> str:
-    """把插件内置的默认缩略图复制到用户缩略图目录，返回可访问 URL。"""
+    """把节点内置的默认缩略图复制到用户缩略图目录，返回可访问 URL。"""
     name = os.path.basename(str(filename or "").strip())
     if not name:
         return ""
