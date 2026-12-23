@@ -34,4 +34,4 @@ PromptBox/
 prompts.db
 prompts.db-wal
 prompts.db-shm
-thumbnails/
+/thumbnails/

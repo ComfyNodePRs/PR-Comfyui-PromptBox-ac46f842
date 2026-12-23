@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import sqlite3
 import threading
 from datetime import datetime
@@ -13,6 +15,23 @@ from datetime import datetime
 DEFAULT_CATEGORY = "未分类"
 FAVORITE_TAG = "__favorite__"
 THUMBNAIL_PREFIX = "/prompt_box/thumbnail/"
+DEFAULT_DATA_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "examples"
+)
+DEFAULT_THUMBNAIL_DIR = os.path.join(DEFAULT_DATA_DIR, "thumbnails")
+DEFAULT_PROMPTS_FILE = os.path.join(DEFAULT_DATA_DIR, "prompts.json")
+
+
+def _load_default_prompts() -> list[dict]:
+    try:
+        with open(DEFAULT_PROMPTS_FILE, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+DEFAULT_PROMPTS = _load_default_prompts()
 SORT_ORDERS = {
     "updated_desc": "p.updated_at DESC, p.id DESC",
     "updated_asc": "p.updated_at ASC, p.id ASC",
@@ -70,6 +89,13 @@ def init_db() -> None:
 
         conn = _connect()
         try:
+            existing_tables = {
+                row["name"]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            is_new_db = "prompts" not in existing_tables
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS prompts (
@@ -227,6 +253,8 @@ def init_db() -> None:
                     (FAVORITE_TAG,),
                 )
                 conn.execute("UPDATE prompts SET favorite = 0 WHERE favorite = 1")
+            if is_new_db:
+                _seed_default_prompts(conn)
             conn.commit()
         finally:
             conn.close()
@@ -236,6 +264,67 @@ def init_db() -> None:
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def _install_default_thumbnail(filename: str) -> str:
+    """把插件内置的默认缩略图复制到用户缩略图目录，返回可访问 URL。"""
+    name = os.path.basename(str(filename or "").strip())
+    if not name:
+        return ""
+    source = os.path.join(DEFAULT_THUMBNAIL_DIR, name)
+    if not os.path.isfile(source):
+        return ""
+    target = os.path.join(get_thumbnail_dir(), name)
+    try:
+        if not os.path.isfile(target):
+            shutil.copyfile(source, target)
+    except OSError:
+        return ""
+    return f"{THUMBNAIL_PREFIX}{name}" if os.path.isfile(target) else ""
+
+
+def _seed_default_prompts(conn: sqlite3.Connection) -> None:
+    """首次创建数据库时写入示例提示词；之后删除或编辑不会被重置。"""
+    now = _now()
+    for item in DEFAULT_PROMPTS:
+        category = item.get("category") or DEFAULT_CATEGORY
+        group_id = _ensure_group(conn, category, item.get("group_name", ""))
+        thumbnail_url = _install_default_thumbnail(item.get("thumbnail", ""))
+        if group_id and thumbnail_url:
+            conn.execute(
+                "UPDATE prompt_groups SET thumbnail = ? "
+                "WHERE id = ? AND (thumbnail IS NULL OR thumbnail = '')",
+                (thumbnail_url, group_id),
+            )
+        cursor = conn.execute(
+            """
+            INSERT INTO prompts
+            (title, category, group_id, active_index, created_at, updated_at)
+            VALUES (?, ?, ?, 0, ?, ?)
+            """,
+            (item["title"], category, group_id, now, now),
+        )
+        prompt_id = cursor.lastrowid
+        for position, (
+            content,
+            negative_content,
+            thumbnail,
+            subtitle,
+        ) in enumerate(item.get("variants") or []):
+            conn.execute(
+                "INSERT INTO prompt_variants "
+                "(prompt_id, position, subtitle, content, negative_content, "
+                "thumbnail) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    prompt_id,
+                    position,
+                    subtitle or "",
+                    content,
+                    negative_content,
+                    thumbnail or thumbnail_url,
+                ),
+            )
+        _sync_prompt_tags(conn, prompt_id, item.get("tags"))
 
 
 def _row_to_dict(row: sqlite3.Row) -> dict:

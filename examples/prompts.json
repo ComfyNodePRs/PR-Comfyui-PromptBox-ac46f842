@@ -1,0 +1,92 @@
+[
+  {
+    "title": "人像摄影（中文）",
+    "category": "文生图",
+    "group_name": "人像",
+    "thumbnail": "default_portrait.png",
+    "tags": ["示例", "人像", "摄影", "中文"],
+    "variants": [
+      [
+        "一位年轻女性的肖像，柔和自然光，85mm镜头，浅景深，细腻皮肤质感，电影感调色，写实摄影，高细节",
+        "低质量，模糊，手部畸形，多余手指，水印，文字",
+        "",
+        ""
+      ]
+    ]
+  },
+  {
+    "title": "人像摄影（英文）",
+    "category": "文生图",
+    "group_name": "人像",
+    "thumbnail": "default_portrait.png",
+    "tags": ["示例", "人像", "摄影", "英文"],
+    "variants": [
+      [
+        "portrait of a young woman, soft natural light, 85mm lens, shallow depth of field, detailed skin texture, cinematic color grading, photorealistic, high detail",
+        "low quality, blurry, deformed hands, extra fingers, watermark, text",
+        "",
+        ""
+      ]
+    ]
+  },
+  {
+    "title": "风景插画（中文）",
+    "category": "文生图",
+    "group_name": "风景",
+    "thumbnail": "default_landscape.png",
+    "tags": ["示例", "风景", "插画", "中文"],
+    "variants": [
+      [
+        "日出时分的壮丽山景，薄雾山谷，平静湖面倒影，色彩鲜艳，精细插画，动漫风格，高分辨率",
+        "低分辨率，模糊，水印，文字，过饱和",
+        "",
+        ""
+      ]
+    ]
+  },
+  {
+    "title": "风景插画（英文）",
+    "category": "文生图",
+    "group_name": "风景",
+    "thumbnail": "default_landscape.png",
+    "tags": ["示例", "风景", "插画", "英文"],
+    "variants": [
+      [
+        "majestic mountain landscape at sunrise, misty valley, calm lake reflection, vibrant colors, detailed illustration, anime style, high resolution",
+        "lowres, blurry, watermark, text, oversaturated",
+        "",
+        ""
+      ]
+    ]
+  },
+  {
+    "title": "换装（中文）",
+    "category": "图片编辑",
+    "group_name": "换装",
+    "thumbnail": "default_outfit.png",
+    "tags": ["示例", "图片编辑", "换装", "中文"],
+    "variants": [
+      [
+        "将图中人物的服装更换为白色针织毛衣，保持人物面部、姿势和背景不变，自然贴合身体轮廓，真实布料质感，柔和光线，高清细节",
+        "改变面部，改变姿势，背景变化，服装变形，不自然褶皱，低质量，模糊，水印，文字",
+        "",
+        ""
+      ]
+    ]
+  },
+  {
+    "title": "换装（英文）",
+    "category": "图片编辑",
+    "group_name": "换装",
+    "thumbnail": "default_outfit.png",
+    "tags": ["示例", "图片编辑", "换装", "英文"],
+    "variants": [
+      [
+        "change the outfit of the person in the image to a white knitted sweater, keep the face, pose and background unchanged, natural fit to body contours, realistic fabric texture, soft lighting, high detail",
+        "changed face, changed pose, changed background, deformed clothing, unnatural folds, low quality, blurry, watermark, text",
+        "",
+        ""
+      ]
+    ]
+  }
+]
