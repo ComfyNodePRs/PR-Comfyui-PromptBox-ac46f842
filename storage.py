@@ -16,7 +16,7 @@ DEFAULT_CATEGORY = "未分类"
 FAVORITE_TAG = "__favorite__"
 THUMBNAIL_PREFIX = "/prompt_box/thumbnail/"
 DEFAULT_DATA_DIR = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "examples"
+    os.path.dirname(os.path.abspath(__file__)), "example_prompts"
 )
 DEFAULT_THUMBNAIL_DIR = os.path.join(DEFAULT_DATA_DIR, "thumbnails")
 DEFAULT_PROMPTS_FILE = os.path.join(DEFAULT_DATA_DIR, "prompts.json")
