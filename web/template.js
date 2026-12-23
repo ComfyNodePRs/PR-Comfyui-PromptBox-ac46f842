@@ -197,7 +197,7 @@ export const PANEL_HTML = `
         <div class="pb-settings-row">
           <div class="pb-settings-info">
             <span class="pb-settings-label">PromptBox 版本</span>
-            <span class="pb-settings-desc">当前安装的插件版本号</span>
+            <span class="pb-settings-desc">当前版本号</span>
           </div>
           <span class="pb-about-version">-</span>
         </div>
