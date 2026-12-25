@@ -7,8 +7,8 @@ requires-python = ">=3.9"
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/your-username/PromptBox"
+Repository = "https://github.com/Baby518-Comfyui/Comfyui-PromptBox"
 
 [tool.comfy]
-PublisherId = "your-publisher-id"
-DisplayName = "PromptBox"
+PublisherId = "baby518"
+DisplayName = "Comfyui-PromptBox"
