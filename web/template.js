@@ -201,6 +201,13 @@ export const PANEL_HTML = `
           </div>
           <span class="pb-about-version">-</span>
         </div>
+        <div class="pb-settings-row">
+          <div class="pb-settings-info">
+            <span class="pb-settings-label">GitHub</span>
+            <span class="pb-settings-desc">项目主页与最新更新</span>
+          </div>
+          <a class="pb-about-link" href="https://github.com/Baby518-Comfyui/Comfyui-PromptBox" target="_blank" rel="noopener noreferrer">Baby518-Comfyui/Comfyui-PromptBox</a>
+        </div>
       </div>
       <div class="pb-stats-body pb-tab-panel" hidden>
         <div class="pb-stat-grid">

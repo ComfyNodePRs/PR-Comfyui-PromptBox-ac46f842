@@ -1,14 +1,14 @@
 [project]
 name = "promptbox"
-version = "1.5.3"
+version = "1.5.4"
 description = "ComfyUI 提示词管理节点：保存、分类、分组并输出正向与负向提示词"
 license = { file = "LICENSE" }
 requires-python = ">=3.9"
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/your-username/PromptBox"
+Repository = "https://github.com/Baby518-Comfyui/Comfyui-PromptBox"
 
 [tool.comfy]
-PublisherId = "your-publisher-id"
-DisplayName = "PromptBox"
+PublisherId = "baby518"
+DisplayName = "Comfyui-PromptBox"
