@@ -2,48 +2,100 @@
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import uuid
 
 from aiohttp import web
+from PIL import Image, ImageOps
 from server import PromptServer
 
 from . import storage
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+TARGET_SHORT_SIDE = 512
 ALLOWED_THUMB_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 
 routes = PromptServer.instance.routes
 
 
+def _compress_image(raw: bytes, ext: str) -> bytes:
+    """按短边 512 压缩图片（仅缩小，不放大），并按原格式输出。"""
+    with Image.open(io.BytesIO(raw)) as img:
+        img = ImageOps.exif_transpose(img)
+        if getattr(img, "n_frames", 1) > 1:
+            img.seek(0)
+
+        width, height = img.size
+        short_side = min(width, height)
+        if short_side > TARGET_SHORT_SIDE:
+            ratio = TARGET_SHORT_SIDE / short_side
+            size = (max(1, round(width * ratio)), max(1, round(height * ratio)))
+            img = img.resize(size, Image.LANCZOS)
+
+        output = io.BytesIO()
+        if ext in {".jpg", ".jpeg"}:
+            img.convert("RGB").save(
+                output, format="JPEG", quality=88, optimize=True
+            )
+        elif ext == ".webp":
+            img.save(output, format="WEBP", quality=85)
+        elif ext == ".gif":
+            img.convert("RGB").save(output, format="GIF", optimize=True)
+        else:
+            img.save(output, format="PNG", optimize=True)
+
+        return output.getvalue()
+
+
 def _error(message: str, status: int = 400) -> web.Response:
     return web.json_response({"error": message}, status=status)
 
 
-def _parse_prompt_payload(data: dict) -> tuple[str, str, str, str] | None:
+def _parse_prompt_payload(
+    data: dict,
+) -> tuple[str, str, str, str, str, str, list[str]] | None:
     content = str(data.get("content") or "").strip()
-    if not content:
+    negative_content = str(data.get("negative_content") or "").strip()
+    if not content and not negative_content:
         return None
 
     title = str(data.get("title") or "").strip()
     if not title:
-        title = content[:24]
+        title = (content or negative_content)[:24]
 
     category = str(data.get("category") or "").strip() or storage.DEFAULT_CATEGORY
     thumbnail = str(data.get("thumbnail") or "").strip()[:2048]
+    group_name = str(data.get("group_name") or "").strip()[:64]
 
-    return title, content, category, thumbnail
+    raw_tags = data.get("tags") or []
+    if not isinstance(raw_tags, (list, tuple)):
+        raw_tags = []
+    tags = [str(tag or "").strip()[:32] for tag in raw_tags]
+    tags = [tag for tag in tags if tag]
+
+    return title, content, negative_content, category, thumbnail, group_name, tags
 
 
 @routes.get("/prompt_box/prompts")
 async def list_prompts(request: web.Request) -> web.Response:
     category = request.query.get("category") or None
     keyword = request.query.get("keyword") or None
+    raw_tags = request.query.get("tags") or ""
+    tags = [tag.strip() for tag in raw_tags.split(",") if tag.strip()]
+    sort = request.query.get("sort") or None
 
-    items = storage.list_prompts(category=category, keyword=keyword)
+    items = storage.list_prompts(
+        category=category, keyword=keyword, tags=tags, sort=sort
+    )
     return web.json_response({"prompts": items})
+
+
+@routes.get("/prompt_box/tags")
+async def list_tags(request: web.Request) -> web.Response:
+    return web.json_response({"tags": storage.list_tags()})
 
 
 @routes.post("/prompt_box/prompts")
@@ -102,6 +154,91 @@ async def list_categories(request: web.Request) -> web.Response:
     return web.json_response({"categories": storage.list_categories()})
 
 
+@routes.get("/prompt_box/groups")
+async def list_groups(request: web.Request) -> web.Response:
+    category = request.query.get("category") or None
+    return web.json_response({"groups": storage.list_groups(category=category)})
+
+
+@routes.post("/prompt_box/groups")
+async def create_group(request: web.Request) -> web.Response:
+    try:
+        data = await request.json()
+    except Exception:
+        return _error("请求体必须是 JSON")
+
+    name = str(data.get("name") or "").strip()[:64]
+    if not name:
+        return _error("分组名称不能为空")
+
+    category = str(data.get("category") or "").strip() or storage.DEFAULT_CATEGORY
+    thumbnail = str(data.get("thumbnail") or "").strip()[:2048]
+    item = storage.create_group(category, name, thumbnail)
+    if item is None:
+        return _error("该分类下已存在同名分组", status=409)
+
+    return web.json_response({"group": item}, status=201)
+
+
+@routes.put("/prompt_box/groups/{group_id}")
+async def update_group(request: web.Request) -> web.Response:
+    try:
+        group_id = int(request.match_info["group_id"])
+    except (KeyError, ValueError):
+        return _error("无效的分组 ID")
+
+    try:
+        data = await request.json()
+    except Exception:
+        return _error("请求体必须是 JSON")
+
+    raw_name = data.get("name")
+    raw_thumbnail = data.get("thumbnail")
+    if raw_name is None and raw_thumbnail is None:
+        return _error("没有需要更新的内容")
+
+    name = None
+    if raw_name is not None:
+        name = str(raw_name).strip()[:64]
+        if not name:
+            return _error("分组名称不能为空")
+
+    thumbnail = None
+    if raw_thumbnail is not None:
+        thumbnail = str(raw_thumbnail).strip()[:2048]
+
+    status, item = storage.update_group(group_id, name=name, thumbnail=thumbnail)
+    if status == "missing":
+        return _error("分组不存在", status=404)
+    if status == "duplicate":
+        return _error("该分类下已存在同名分组", status=409)
+
+    return web.json_response({"group": item})
+
+
+@routes.delete("/prompt_box/groups/{group_id}")
+async def delete_group(request: web.Request) -> web.Response:
+    try:
+        group_id = int(request.match_info["group_id"])
+    except (KeyError, ValueError):
+        return _error("无效的分组 ID")
+
+    if not storage.delete_group(group_id):
+        return _error("分组不存在", status=404)
+
+    return web.json_response({"deleted": group_id})
+
+
+@routes.post("/prompt_box/thumbnails/cleanup")
+async def cleanup_thumbnails(request: web.Request) -> web.Response:
+    return web.json_response(storage.cleanup_thumbnails())
+
+
+@routes.get("/prompt_box/stats")
+async def get_stats(request: web.Request) -> web.Response:
+    return web.json_response(storage.get_stats())
+
+
 @routes.post("/prompt_box/upload")
 async def upload_thumbnail(request: web.Request) -> web.Response:
     try:
@@ -121,6 +258,11 @@ async def upload_thumbnail(request: web.Request) -> web.Response:
     raw = file_field.file.read()
     if len(raw) > MAX_UPLOAD_BYTES:
         return _error("图片不能超过 10MB", status=413)
+
+    try:
+        raw = _compress_image(raw, ext)
+    except Exception:
+        return _error("图片解析失败，请更换图片后重试")
 
     name = f"{uuid.uuid4().hex}{ext}"
     target = os.path.join(storage.get_thumbnail_dir(), name)
