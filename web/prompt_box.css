@@ -835,6 +835,22 @@
   color: var(--pb-text);
 }
 
+.pb-about-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(13px * var(--pb-font-scale));
+  color: var(--pb-accent-text);
+  text-decoration: none;
+}
+
+.pb-about-link:hover {
+  color: var(--pb-accent-hover);
+  text-decoration: underline;
+}
+
 .pb-seg {
   flex: 0 0 auto;
   display: inline-flex;
