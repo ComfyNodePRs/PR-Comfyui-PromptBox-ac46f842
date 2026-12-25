@@ -1,17 +1,37 @@
 """提示词存储层：基于 SQLite 的增删改查。
 
-数据库文件默认保存在 ComfyUI 的用户目录下，避免升级/覆盖插件时丢失数据。
+数据库文件默认保存在 ComfyUI 的用户目录下，避免升级/覆盖节点时丢失数据。
 """
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import sqlite3
 import threading
 from datetime import datetime
 
 DEFAULT_CATEGORY = "未分类"
+FAVORITE_TAG = "__favorite__"
 THUMBNAIL_PREFIX = "/prompt_box/thumbnail/"
+DEFAULT_DATA_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "example_prompts"
+)
+DEFAULT_THUMBNAIL_DIR = os.path.join(DEFAULT_DATA_DIR, "thumbnails")
+DEFAULT_PROMPTS_FILE = os.path.join(DEFAULT_DATA_DIR, "prompts.json")
+
+
+def _load_default_prompts() -> list[dict]:
+    try:
+        with open(DEFAULT_PROMPTS_FILE, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+DEFAULT_PROMPTS = _load_default_prompts()
 SORT_ORDERS = {
     "updated_desc": "p.updated_at DESC, p.id DESC",
     "updated_asc": "p.updated_at ASC, p.id ASC",
@@ -27,7 +47,7 @@ _cached_db_path = None
 
 
 def get_data_dir() -> str:
-    """返回插件的数据目录（优先使用 ComfyUI 用户目录）。"""
+    """返回节点的数据目录（优先使用 ComfyUI 用户目录）。"""
     try:
         import folder_paths
 
@@ -69,6 +89,13 @@ def init_db() -> None:
 
         conn = _connect()
         try:
+            existing_tables = {
+                row["name"]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            is_new_db = "prompts" not in existing_tables
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS prompts (
@@ -147,6 +174,7 @@ def init_db() -> None:
                 CREATE TABLE IF NOT EXISTS prompt_tag_map (
                     prompt_id INTEGER NOT NULL,
                     tag_id INTEGER NOT NULL,
+                    position INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (prompt_id, tag_id)
                 )
                 """
@@ -155,6 +183,78 @@ def init_db() -> None:
                 "CREATE INDEX IF NOT EXISTS idx_prompt_tag_map_tag "
                 "ON prompt_tag_map(tag_id)"
             )
+            # 老数据库的标签关联表缺少 position 列时补上（用于保存标签顺序）
+            tag_map_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(prompt_tag_map)").fetchall()
+            }
+            if "position" not in tag_map_columns:
+                conn.execute(
+                    "ALTER TABLE prompt_tag_map ADD COLUMN position INTEGER "
+                    "NOT NULL DEFAULT 0"
+                )
+
+            # 子项表：一条提示词（卡片）可有多个子项，各自持有子标题、正/负向内容
+            # 与缩略图；标题/分类/分组/标签仍为卡片级共享
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS prompt_variants (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    prompt_id INTEGER NOT NULL,
+                    position INTEGER NOT NULL DEFAULT 0,
+                    subtitle TEXT NOT NULL DEFAULT '',
+                    content TEXT NOT NULL DEFAULT '',
+                    negative_content TEXT NOT NULL DEFAULT '',
+                    thumbnail TEXT NOT NULL DEFAULT '',
+                    UNIQUE(prompt_id, position)
+                )
+                """
+            )
+            # 早期版本的子项表缺少 subtitle 列时补上
+            variant_columns = {
+                row["name"]
+                for row in conn.execute(
+                    "PRAGMA table_info(prompt_variants)"
+                ).fetchall()
+            }
+            if "subtitle" not in variant_columns:
+                conn.execute(
+                    "ALTER TABLE prompt_variants ADD COLUMN subtitle TEXT "
+                    "NOT NULL DEFAULT ''"
+                )
+            # 卡片记录当前激活的子项序号（节点输出跟随它）
+            if "active_index" not in columns:
+                conn.execute(
+                    "ALTER TABLE prompts ADD COLUMN active_index INTEGER "
+                    "NOT NULL DEFAULT 0"
+                )
+            # 存量迁移：旧的 content/negative/thumbnail 字段变成第 1 个子项
+            conn.execute(
+                "INSERT INTO prompt_variants "
+                "(prompt_id, position, content, negative_content, thumbnail) "
+                "SELECT p.id, 0, p.content, p.negative_content, p.thumbnail "
+                "FROM prompts p "
+                "WHERE NOT EXISTS ("
+                "  SELECT 1 FROM prompt_variants v WHERE v.prompt_id = p.id"
+                ")"
+            )
+
+            # 兼容曾用 favorite 列存储收藏的版本：迁移为保留标签
+            if "favorite" in columns:
+                conn.execute(
+                    "INSERT OR IGNORE INTO prompt_tags (name) VALUES (?)",
+                    (FAVORITE_TAG,),
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO prompt_tag_map "
+                    "(prompt_id, tag_id, position) "
+                    "SELECT p.id, t.id, 0 FROM prompts p "
+                    "JOIN prompt_tags t ON t.name = ? WHERE p.favorite = 1",
+                    (FAVORITE_TAG,),
+                )
+                conn.execute("UPDATE prompts SET favorite = 0 WHERE favorite = 1")
+            if is_new_db:
+                _seed_default_prompts(conn)
             conn.commit()
         finally:
             conn.close()
@@ -164,6 +264,67 @@ def init_db() -> None:
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def _install_default_thumbnail(filename: str) -> str:
+    """把节点内置的默认缩略图复制到用户缩略图目录，返回可访问 URL。"""
+    name = os.path.basename(str(filename or "").strip())
+    if not name:
+        return ""
+    source = os.path.join(DEFAULT_THUMBNAIL_DIR, name)
+    if not os.path.isfile(source):
+        return ""
+    target = os.path.join(get_thumbnail_dir(), name)
+    try:
+        if not os.path.isfile(target):
+            shutil.copyfile(source, target)
+    except OSError:
+        return ""
+    return f"{THUMBNAIL_PREFIX}{name}" if os.path.isfile(target) else ""
+
+
+def _seed_default_prompts(conn: sqlite3.Connection) -> None:
+    """首次创建数据库时写入示例提示词；之后删除或编辑不会被重置。"""
+    now = _now()
+    for item in DEFAULT_PROMPTS:
+        category = item.get("category") or DEFAULT_CATEGORY
+        group_id = _ensure_group(conn, category, item.get("group_name", ""))
+        thumbnail_url = _install_default_thumbnail(item.get("thumbnail", ""))
+        if group_id and thumbnail_url:
+            conn.execute(
+                "UPDATE prompt_groups SET thumbnail = ? "
+                "WHERE id = ? AND (thumbnail IS NULL OR thumbnail = '')",
+                (thumbnail_url, group_id),
+            )
+        cursor = conn.execute(
+            """
+            INSERT INTO prompts
+            (title, category, group_id, active_index, created_at, updated_at)
+            VALUES (?, ?, ?, 0, ?, ?)
+            """,
+            (item["title"], category, group_id, now, now),
+        )
+        prompt_id = cursor.lastrowid
+        for position, (
+            content,
+            negative_content,
+            thumbnail,
+            subtitle,
+        ) in enumerate(item.get("variants") or []):
+            conn.execute(
+                "INSERT INTO prompt_variants "
+                "(prompt_id, position, subtitle, content, negative_content, "
+                "thumbnail) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    prompt_id,
+                    position,
+                    subtitle or "",
+                    content,
+                    negative_content,
+                    thumbnail or thumbnail_url,
+                ),
+            )
+        _sync_prompt_tags(conn, prompt_id, item.get("tags"))
 
 
 def _row_to_dict(row: sqlite3.Row) -> dict:
@@ -185,15 +346,32 @@ def _sanitize_thumbnail(url: str) -> str:
 
 
 def _clear_missing_thumbnails(
-    conn: sqlite3.Connection, table: str, items: list[dict]
+    conn: sqlite3.Connection, table: str, items: list[dict], id_key: str = "id"
 ) -> None:
-    """把缩略图文件已丢失的记录字段清空。"""
+    """把缩略图文件已丢失的记录字段清空。id_key 指定条目里保存目标表主键的字段。"""
+    local_items = [
+        item
+        for item in items
+        if str(item.get("thumbnail") or "").startswith(THUMBNAIL_PREFIX)
+        and item.get(id_key) is not None
+    ]
+    if not local_items:
+        return
+
+    # 按引用的文件名逐个检查，避免每次列表查询都 listdir 整个缩略图目录
+    thumb_dir = get_thumbnail_dir()
     stale_ids = []
-    for item in items:
-        cleaned = _sanitize_thumbnail(item.get("thumbnail", ""))
-        if cleaned != item.get("thumbnail", ""):
-            item["thumbnail"] = cleaned
-            stale_ids.append(item["id"])
+    for item in local_items:
+        url = str(item.get("thumbnail") or "")
+        name = url[len(THUMBNAIL_PREFIX):]
+        if (
+            name
+            and os.path.basename(name) == name
+            and os.path.isfile(os.path.join(thumb_dir, name))
+        ):
+            continue
+        item["thumbnail"] = ""
+        stale_ids.append(item[id_key])
 
     if not stale_ids:
         return
@@ -227,7 +405,9 @@ def _ensure_group(conn: sqlite3.Connection, category: str, name: str) -> int | N
     return cursor.lastrowid
 
 
-def _normalize_tags(tags: list[str] | None) -> list[str]:
+def _normalize_tags(
+    tags: list[str] | None, allow_reserved: bool = False
+) -> list[str]:
     """去空格、去重（忽略大小写）、限制长度与数量。"""
     result: list[str] = []
     seen: set[str] = set()
@@ -236,6 +416,8 @@ def _normalize_tags(tags: list[str] | None) -> list[str]:
         if not name:
             continue
         key = name.lower()
+        if key == FAVORITE_TAG.lower() and not allow_reserved:
+            continue
         if key in seen:
             continue
         seen.add(key)
@@ -245,22 +427,47 @@ def _normalize_tags(tags: list[str] | None) -> list[str]:
     return result
 
 
+def _has_favorite_tag(conn: sqlite3.Connection, prompt_id: int) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM prompt_tag_map m JOIN prompt_tags t ON t.id = m.tag_id "
+        "WHERE m.prompt_id = ? AND t.name = ?",
+        (prompt_id, FAVORITE_TAG),
+    ).fetchone()
+    return bool(row)
+
+
+def _add_favorite_tag(conn: sqlite3.Connection, prompt_id: int) -> None:
+    conn.execute("INSERT OR IGNORE INTO prompt_tags (name) VALUES (?)", (FAVORITE_TAG,))
+    row = conn.execute(
+        "SELECT id FROM prompt_tags WHERE name = ?", (FAVORITE_TAG,)
+    ).fetchone()
+    if row:
+        conn.execute(
+            "INSERT OR IGNORE INTO prompt_tag_map "
+            "(prompt_id, tag_id, position) VALUES (?, ?, 0)",
+            (prompt_id, row["id"]),
+        )
+
+
 def _sync_prompt_tags(
     conn: sqlite3.Connection, prompt_id: int, tags: list[str] | None
 ) -> None:
     """用给定标签替换提示词的标签关联，并清理无引用的标签。"""
+    favorite = _has_favorite_tag(conn, prompt_id)
     conn.execute("DELETE FROM prompt_tag_map WHERE prompt_id = ?", (prompt_id,))
-    for name in _normalize_tags(tags):
+    for position, name in enumerate(_normalize_tags(tags)):
         conn.execute("INSERT OR IGNORE INTO prompt_tags (name) VALUES (?)", (name,))
         row = conn.execute(
             "SELECT id FROM prompt_tags WHERE name = ?", (name,)
         ).fetchone()
         if row:
             conn.execute(
-                "INSERT OR IGNORE INTO prompt_tag_map (prompt_id, tag_id) "
-                "VALUES (?, ?)",
-                (prompt_id, row["id"]),
+                "INSERT OR IGNORE INTO prompt_tag_map "
+                "(prompt_id, tag_id, position) VALUES (?, ?, ?)",
+                (prompt_id, row["id"], position),
             )
+    if favorite:
+        _add_favorite_tag(conn, prompt_id)
     conn.execute(
         "DELETE FROM prompt_tags WHERE id NOT IN "
         "(SELECT tag_id FROM prompt_tag_map)"
@@ -277,16 +484,22 @@ def _attach_tags(conn: sqlite3.Connection, items: list[dict]) -> None:
     rows = conn.execute(
         "SELECT m.prompt_id, t.name FROM prompt_tag_map m "
         "JOIN prompt_tags t ON t.id = m.tag_id "
-        f"WHERE m.prompt_id IN ({placeholders}) ORDER BY t.name",
+        f"WHERE m.prompt_id IN ({placeholders}) "
+        "ORDER BY m.position, t.name",
         ids,
     ).fetchall()
 
     mapping: dict[int, list[str]] = {}
+    favorite_ids: set[int] = set()
     for row in rows:
+        if row["name"] == FAVORITE_TAG:
+            favorite_ids.add(row["prompt_id"])
+            continue
         mapping.setdefault(row["prompt_id"], []).append(row["name"])
 
     for item in items:
         item["tags"] = mapping.get(item["id"], [])
+        item["favorite"] = item["id"] in favorite_ids
 
 
 def list_tags() -> list[dict]:
@@ -298,9 +511,21 @@ def list_tags() -> list[dict]:
         rows = conn.execute(
             "SELECT t.id, t.name, COUNT(m.prompt_id) AS count "
             "FROM prompt_tags t LEFT JOIN prompt_tag_map m ON m.tag_id = t.id "
-            "GROUP BY t.id, t.name ORDER BY count DESC, t.name"
+            "WHERE t.name != ? "
+            "GROUP BY t.id, t.name ORDER BY count DESC, t.name",
+            (FAVORITE_TAG,),
         ).fetchall()
-        return [dict(row) for row in rows]
+        favorite_count = conn.execute(
+            "SELECT COUNT(*) FROM prompt_tag_map m "
+            "JOIN prompt_tags t ON t.id = m.tag_id WHERE t.name = ?",
+            (FAVORITE_TAG,),
+        ).fetchone()[0]
+        result = [dict(row) for row in rows]
+        result.insert(
+            0,
+            {"name": FAVORITE_TAG, "count": favorite_count, "favorite": True},
+        )
+        return result
     finally:
         conn.close()
 
@@ -310,12 +535,26 @@ def list_prompts(
     keyword: str | None = None,
     tags: list[str] | None = None,
     sort: str | None = None,
+    group_id: int | None = None,
 ) -> list[dict]:
+    """卡片列表：content/negative/thumbnail 取激活子项，附子项数与激活序号。"""
     init_db()
 
     sql = (
-        "SELECT p.*, g.name AS group_name "
-        "FROM prompts p LEFT JOIN prompt_groups g ON g.id = p.group_id "
+        "SELECT p.id, p.title, p.category, p.group_id, p.created_at, p.updated_at, "
+        "p.active_index, g.name AS group_name, "
+        "v.id AS active_variant_id, v.subtitle, v.content, v.negative_content, "
+        "v.thumbnail, "
+        "(SELECT COUNT(*) FROM prompt_variants c WHERE c.prompt_id = p.id) "
+        "AS variant_count, "
+        # 全部子项的子标题（\x01 分隔，按序号排序），卡片下拉选择器用
+        "(SELECT GROUP_CONCAT(s.subtitle, char(1)) FROM ("
+        "SELECT subtitle FROM prompt_variants WHERE prompt_id = p.id "
+        "ORDER BY position) s) AS variant_subtitles "
+        "FROM prompts p "
+        "LEFT JOIN prompt_groups g ON g.id = p.group_id "
+        "LEFT JOIN prompt_variants v "
+        "ON v.prompt_id = p.id AND v.position = p.active_index "
         "WHERE 1=1"
     )
     params: list = []
@@ -324,12 +563,22 @@ def list_prompts(
         sql += " AND p.category = ?"
         params.append(category)
 
-    if keyword:
-        sql += " AND (p.title LIKE ? OR p.content LIKE ?)"
-        like = f"%{keyword}%"
-        params.extend([like, like])
+    if group_id:
+        sql += " AND p.group_id = ?"
+        params.append(group_id)
 
-    names = _normalize_tags(tags)
+    if keyword:
+        # 命中任一子项的子标题或正/负向内容即算命中
+        sql += (
+            " AND (p.title LIKE ? OR EXISTS ("
+            "SELECT 1 FROM prompt_variants kw WHERE kw.prompt_id = p.id "
+            "AND (kw.subtitle LIKE ? OR kw.content LIKE ? "
+            "OR kw.negative_content LIKE ?)))"
+        )
+        like = f"%{keyword}%"
+        params.extend([like, like, like, like])
+
+    names = _normalize_tags(tags, allow_reserved=True)
     if names:
         placeholders = ",".join("?" for _ in names)
         sql += (
@@ -348,10 +597,62 @@ def list_prompts(
         rows = conn.execute(sql, params).fetchall()
         items = [_row_to_dict(row) for row in rows]
         _attach_tags(conn, items)
-        _clear_missing_thumbnails(conn, "prompts", items)
+        # 缩略图挂在子项上，清失效引用要落到子项表（主键是子项 id）
+        _clear_missing_thumbnails(
+            conn, "prompt_variants", items, id_key="active_variant_id"
+        )
         return items
     finally:
         conn.close()
+
+
+def _compose_item(conn: sqlite3.Connection, item: dict) -> dict:
+    """组装提示词详情：子项列表 + 激活子项字段铺到顶层（卡片/编辑器直接用）。"""
+    variants = [
+        _row_to_dict(row)
+        for row in conn.execute(
+            "SELECT id, position, subtitle, content, negative_content, thumbnail "
+            "FROM prompt_variants WHERE prompt_id = ? ORDER BY position",
+            (item["id"],),
+        ).fetchall()
+    ]
+    _clear_missing_thumbnails(conn, "prompt_variants", variants)
+
+    # 激活序号越界（子项被删到更少）时回落到最后一个，并顺手持久化
+    count = len(variants)
+    active = item.get("active_index") or 0
+    if count and active >= count:
+        active = count - 1
+        conn.execute(
+            "UPDATE prompts SET active_index = ? WHERE id = ?",
+            (active, item["id"]),
+        )
+        conn.commit()
+    item["active_index"] = active
+
+    item["variants"] = [
+        {
+            "subtitle": v["subtitle"],
+            "content": v["content"],
+            "negative_content": v["negative_content"],
+            "thumbnail": v["thumbnail"],
+        }
+        for v in variants
+    ]
+    item["variant_count"] = count
+    if count:
+        current = variants[active]
+        item["subtitle"] = current["subtitle"]
+        item["content"] = current["content"]
+        item["negative_content"] = current["negative_content"]
+        item["thumbnail"] = current["thumbnail"]
+    else:
+        item["subtitle"] = ""
+        item["content"] = ""
+        item["negative_content"] = ""
+        item["thumbnail"] = ""
+    _attach_tags(conn, [item])
+    return item
 
 
 def get_prompt(prompt_id: int) -> dict | None:
@@ -360,7 +661,8 @@ def get_prompt(prompt_id: int) -> dict | None:
     conn = _connect()
     try:
         row = conn.execute(
-            "SELECT p.*, g.name AS group_name "
+            "SELECT p.id, p.title, p.category, p.group_id, p.created_at, "
+            "p.updated_at, p.active_index, g.name AS group_name "
             "FROM prompts p LEFT JOIN prompt_groups g ON g.id = p.group_id "
             "WHERE p.id = ?",
             (prompt_id,),
@@ -368,73 +670,73 @@ def get_prompt(prompt_id: int) -> dict | None:
         if not row:
             return None
 
-        item = _row_to_dict(row)
-        _attach_tags(conn, [item])
-        _clear_missing_thumbnails(conn, "prompts", [item])
-        return item
+        return _compose_item(conn, _row_to_dict(row))
     finally:
         conn.close()
 
 
 def create_prompt(
     title: str,
-    content: str,
-    negative_content: str,
     category: str,
-    thumbnail: str,
     group_name: str = "",
     tags: list[str] | None = None,
+    variants: list[tuple[str, str, str, str]] | None = None,
+    active_index: int | None = None,
 ) -> dict:
+    """新建提示词卡片。variants 为 [(content, negative_content, thumbnail, subtitle), ...]。"""
     init_db()
 
     now = _now()
     category = category or DEFAULT_CATEGORY
+    variants = variants or [("", "", "", "")]
+    active = 0 if active_index is None else max(0, int(active_index))
+    active = min(active, len(variants) - 1)
     conn = _connect()
     try:
         group_id = _ensure_group(conn, category, group_name)
         cursor = conn.execute(
             """
             INSERT INTO prompts
-                (title, content, negative_content, category, thumbnail,
-                 group_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (title, category, group_id, active_index, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (
-                title,
-                content,
-                negative_content,
-                category,
-                thumbnail or "",
-                group_id,
-                now,
-                now,
-            ),
+            (title, category, group_id, active, now, now),
         )
-        _sync_prompt_tags(conn, cursor.lastrowid, tags)
+        prompt_id = cursor.lastrowid
+        for position, (content, negative_content, thumbnail, subtitle) in enumerate(
+            variants
+        ):
+            conn.execute(
+                "INSERT INTO prompt_variants "
+                "(prompt_id, position, subtitle, content, negative_content, "
+                "thumbnail) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    prompt_id,
+                    position,
+                    subtitle or "",
+                    content,
+                    negative_content,
+                    thumbnail or "",
+                ),
+            )
+        _sync_prompt_tags(conn, prompt_id, tags)
         conn.commit()
-        row = conn.execute(
-            "SELECT p.*, g.name AS group_name "
-            "FROM prompts p LEFT JOIN prompt_groups g ON g.id = p.group_id "
-            "WHERE p.id = ?",
-            (cursor.lastrowid,),
-        ).fetchone()
-        item = _row_to_dict(row)
-        _attach_tags(conn, [item])
-        return item
     finally:
         conn.close()
+
+    return get_prompt(prompt_id)
 
 
 def update_prompt(
     prompt_id: int,
     title: str,
-    content: str,
-    negative_content: str,
     category: str,
-    thumbnail: str,
     group_name: str = "",
     tags: list[str] | None = None,
+    variants: list[tuple[str, str, str, str]] | None = None,
+    active_index: int | None = None,
 ) -> dict | None:
+    """全量更新卡片：共享字段 + 整体替换子项列表（序号按数组顺序重排）。"""
     init_db()
 
     category = category or DEFAULT_CATEGORY
@@ -450,34 +752,145 @@ def update_prompt(
         conn.execute(
             """
             UPDATE prompts
-            SET title = ?, content = ?, negative_content = ?, category = ?,
-                thumbnail = ?, group_id = ?, updated_at = ?
+            SET title = ?, category = ?, group_id = ?, updated_at = ?
             WHERE id = ?
             """,
-            (
-                title,
+            (title, category, group_id, _now(), prompt_id),
+        )
+        if variants:
+            conn.execute(
+                "DELETE FROM prompt_variants WHERE prompt_id = ?", (prompt_id,)
+            )
+            for position, (
                 content,
                 negative_content,
-                category,
-                thumbnail or "",
-                group_id,
-                _now(),
-                prompt_id,
-            ),
-        )
+                thumbnail,
+                subtitle,
+            ) in enumerate(variants):
+                conn.execute(
+                    "INSERT INTO prompt_variants "
+                    "(prompt_id, position, subtitle, content, negative_content, "
+                    "thumbnail) VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        prompt_id,
+                        position,
+                        subtitle or "",
+                        content,
+                        negative_content,
+                        thumbnail or "",
+                    ),
+                )
+            if active_index is None:
+                # 子项变少时激活序号可能越界，收敛到最后一个
+                conn.execute(
+                    "UPDATE prompts SET active_index = MIN(active_index, ?) "
+                    "WHERE id = ?",
+                    (len(variants) - 1, prompt_id),
+                )
+            else:
+                active = max(0, min(int(active_index), len(variants) - 1))
+                conn.execute(
+                    "UPDATE prompts SET active_index = ? WHERE id = ?",
+                    (active, prompt_id),
+                )
         _sync_prompt_tags(conn, prompt_id, tags)
         conn.commit()
-        row = conn.execute(
-            "SELECT p.*, g.name AS group_name "
-            "FROM prompts p LEFT JOIN prompt_groups g ON g.id = p.group_id "
-            "WHERE p.id = ?",
-            (prompt_id,),
-        ).fetchone()
-        item = _row_to_dict(row)
-        _attach_tags(conn, [item])
-        return item
     finally:
         conn.close()
+
+    return get_prompt(prompt_id)
+
+
+def set_prompt_active_index(
+    prompt_id: int, index: int
+) -> tuple[str, dict | None]:
+    """切换激活子项（节点输出跟随）。不触碰 updated_at，避免打乱列表排序。"""
+    init_db()
+
+    conn = _connect()
+    try:
+        exists = conn.execute(
+            "SELECT id FROM prompts WHERE id = ?", (prompt_id,)
+        ).fetchone()
+        if not exists:
+            return "missing", None
+        count = conn.execute(
+            "SELECT COUNT(*) FROM prompt_variants WHERE prompt_id = ?",
+            (prompt_id,),
+        ).fetchone()[0]
+        if not 0 <= index < count:
+            return "invalid", None
+        conn.execute(
+            "UPDATE prompts SET active_index = ? WHERE id = ?",
+            (index, prompt_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return "ok", get_prompt(prompt_id)
+
+
+def set_prompt_thumbnail(
+    prompt_id: int, thumbnail: str, variant_index: int | None = None
+) -> dict | None:
+    """更新子项缩略图（不传 variant_index 时更新激活子项），不触碰 updated_at。"""
+    init_db()
+
+    thumbnail = (thumbnail or "").strip()[:2048]
+    conn = _connect()
+    try:
+        if variant_index is None:
+            cursor = conn.execute(
+                "UPDATE prompt_variants SET thumbnail = ? "
+                "WHERE prompt_id = ? AND position = "
+                "(SELECT active_index FROM prompts WHERE id = ?)",
+                (thumbnail, prompt_id, prompt_id),
+            )
+        else:
+            cursor = conn.execute(
+                "UPDATE prompt_variants SET thumbnail = ? "
+                "WHERE prompt_id = ? AND position = ?",
+                (thumbnail, prompt_id, int(variant_index)),
+            )
+        if not cursor.rowcount:
+            return None
+        conn.commit()
+    finally:
+        conn.close()
+
+    return get_prompt(prompt_id)
+
+
+def set_prompt_favorite(prompt_id: int, favorite: bool) -> dict | None:
+    init_db()
+
+    conn = _connect()
+    try:
+        exists = conn.execute(
+            "SELECT id FROM prompts WHERE id = ?", (prompt_id,)
+        ).fetchone()
+        if not exists:
+            return None
+
+        if favorite:
+            _add_favorite_tag(conn, prompt_id)
+        else:
+            conn.execute(
+                "DELETE FROM prompt_tag_map WHERE prompt_id = ? AND tag_id IN "
+                "(SELECT id FROM prompt_tags WHERE name = ?)",
+                (prompt_id, FAVORITE_TAG),
+            )
+            conn.execute(
+                "DELETE FROM prompt_tags WHERE name = ? AND id NOT IN "
+                "(SELECT tag_id FROM prompt_tag_map)",
+                (FAVORITE_TAG,),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return get_prompt(prompt_id)
 
 
 def delete_prompt(prompt_id: int) -> bool:
@@ -487,6 +900,9 @@ def delete_prompt(prompt_id: int) -> bool:
     try:
         cursor = conn.execute("DELETE FROM prompts WHERE id = ?", (prompt_id,))
         if cursor.rowcount > 0:
+            conn.execute(
+                "DELETE FROM prompt_variants WHERE prompt_id = ?", (prompt_id,)
+            )
             conn.execute(
                 "DELETE FROM prompt_tag_map WHERE prompt_id = ?", (prompt_id,)
             )
@@ -554,8 +970,12 @@ def update_group(
     group_id: int,
     name: str | None = None,
     thumbnail: str | None = None,
+    category: str | None = None,
 ) -> tuple[str, dict | None]:
-    """更新分组名称或缩略图，返回 (状态, 分组)，状态为 ok / missing / duplicate。"""
+    """更新分组名称、缩略图或分类，返回 (状态, 分组)，状态为 ok / missing / duplicate。
+
+    分类变更时，组内提示词的分类会同步更新，保持一致。
+    """
     init_db()
 
     conn = _connect()
@@ -567,23 +987,77 @@ def update_group(
         if not row:
             return "missing", None
 
+        old_category = row["category"]
         new_name = row["name"] if name is None else name
         new_thumbnail = row["thumbnail"] if thumbnail is None else thumbnail
+        new_category = old_category if category is None else category
 
         try:
             conn.execute(
-                "UPDATE prompt_groups SET name = ?, thumbnail = ? WHERE id = ?",
-                (new_name, new_thumbnail, group_id),
+                "UPDATE prompt_groups SET name = ?, thumbnail = ?, category = ? WHERE id = ?",
+                (new_name, new_thumbnail, new_category, group_id),
             )
+            if new_category != old_category:
+                conn.execute(
+                    "UPDATE prompts SET category = ? WHERE group_id = ?",
+                    (new_category, group_id),
+                )
         except sqlite3.IntegrityError:
             return "duplicate", None
 
         conn.commit()
         return "ok", {
             "id": group_id,
-            "category": row["category"],
+            "category": new_category,
             "name": new_name,
             "thumbnail": new_thumbnail,
+        }
+    finally:
+        conn.close()
+
+
+def merge_group(source_id: int, target_id: int) -> tuple[str, dict | None]:
+    """将 source 分组合并到 target：提示词迁移到 target，删除 source。
+
+    返回 (状态, target 分组)，状态为 ok / missing / same。
+    若 target 没有缩略图而 source 有，则沿用 source 的缩略图。
+    """
+    init_db()
+
+    if source_id == target_id:
+        return "same", None
+
+    conn = _connect()
+    try:
+        source = conn.execute(
+            "SELECT id, category, name, thumbnail FROM prompt_groups WHERE id = ?",
+            (source_id,),
+        ).fetchone()
+        target = conn.execute(
+            "SELECT id, category, name, thumbnail FROM prompt_groups WHERE id = ?",
+            (target_id,),
+        ).fetchone()
+        if not source or not target:
+            return "missing", None
+
+        target_thumb = target["thumbnail"] or source["thumbnail"] or ""
+        # 提示词随组迁移时同步分类，保持与目标组一致（与 update_group 的行为对齐），
+        # 否则按「分类 + 分组」筛选时这些提示词会被过滤掉
+        conn.execute(
+            "UPDATE prompts SET group_id = ?, category = ? WHERE group_id = ?",
+            (target_id, target["category"], source_id),
+        )
+        conn.execute(
+            "UPDATE prompt_groups SET thumbnail = ? WHERE id = ?",
+            (target_thumb, target_id),
+        )
+        conn.execute("DELETE FROM prompt_groups WHERE id = ?", (source_id,))
+        conn.commit()
+        return "ok", {
+            "id": target_id,
+            "category": target["category"],
+            "name": target["name"],
+            "thumbnail": target_thumb,
         }
     finally:
         conn.close()
@@ -614,7 +1088,7 @@ def delete_group(group_id: int) -> bool:
 def _referenced_thumbnail_names(conn: sqlite3.Connection) -> set[str]:
     """收集数据库中被引用的本地缩略图文件名。"""
     names: set[str] = set()
-    for table in ("prompts", "prompt_groups"):
+    for table in ("prompt_variants", "prompt_groups"):
         try:
             rows = conn.execute(f"SELECT thumbnail FROM {table}").fetchall()
         except sqlite3.OperationalError:
@@ -655,9 +1129,16 @@ def get_stats() -> dict:
             for row in conn.execute(
                 "SELECT t.name, COUNT(m.prompt_id) AS count FROM prompt_tags t "
                 "LEFT JOIN prompt_tag_map m ON m.tag_id = t.id "
-                "GROUP BY t.id, t.name ORDER BY count DESC, t.name"
+                "WHERE t.name != ? "
+                "GROUP BY t.id, t.name ORDER BY count DESC, t.name",
+                (FAVORITE_TAG,),
             ).fetchall()
         ]
+        favorite_count = conn.execute(
+            "SELECT COUNT(*) FROM prompt_tag_map m "
+            "JOIN prompt_tags t ON t.id = m.tag_id WHERE t.name = ?",
+            (FAVORITE_TAG,),
+        ).fetchone()[0]
     finally:
         conn.close()
 
@@ -686,6 +1167,7 @@ def get_stats() -> dict:
 
     return {
         "prompt_count": prompt_count,
+        "favorite_count": favorite_count,
         "category_count": len(categories),
         "group_count": len(groups),
         "categories": categories,
@@ -726,7 +1208,7 @@ def cleanup_thumbnails() -> dict:
         referenced = _referenced_thumbnail_names(conn)
 
         cleared = 0
-        for table in ("prompts", "prompt_groups"):
+        for table in ("prompt_variants", "prompt_groups"):
             try:
                 rows = conn.execute(
                     f"SELECT id, thumbnail FROM {table}"

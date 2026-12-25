@@ -1,62 +1,83 @@
 import { app } from "../../scripts/app.js";
-import { api } from "../../scripts/api.js";
+import { api as comfyApi } from "../../scripts/api.js";
+import {
+  getCategories,
+  getGroups,
+  getPrompt,
+  getTags,
+  listPrompts,
+  setPromptThumbnail,
+  uploadImage,
+} from "./api.js";
+import { createEditor } from "./editor.js";
+import { createRenderer } from "./render.js";
+import { PANEL_HTML, queryElements } from "./template.js";
+import {
+  DEFAULT_SORT,
+  FONT_SIZE_KEY,
+  LORA_POSITION_KEY,
+  SORT_KEY,
+  SORT_OPTIONS,
+  THUMB_RATIO_KEY,
+  AUTO_THUMB_KEY,
+  ensureStyles,
+  hideWidget,
+} from "./utils.js";
 
 const NODE_TYPE = "PromptBox";
-const API_BASE = "/prompt_box";
-const DEFAULT_CATEGORY = "未分类";
-const CSS_HREF = new URL("./prompt_box.css", import.meta.url).href;
 
-function ensureStyles() {
-  if (document.querySelector('link[data-pb-style="1"]')) return;
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = CSS_HREF;
-  link.dataset.pbStyle = "1";
-  document.head.appendChild(link);
+const LIST_OUTPUT_LABELS = ["正向提示词list", "负向提示词list"];
+const BASE_OUTPUT_LABELS = ["正向提示词", "负向提示词"];
+
+// 所有节点实例共享一个布局同步定时器：轮询全局只有一个，主题探测每轮也只做一次
+const layoutSyncTasks = new Set();
+let layoutSyncTimer = 0;
+
+function registerLayoutSync(task) {
+  layoutSyncTasks.add(task);
+  if (!layoutSyncTimer) {
+    layoutSyncTimer = window.setInterval(() => {
+      const light = detectLightTheme();
+      for (const task of layoutSyncTasks) task(light);
+    }, 800);
+  }
 }
 
-async function requestJson(url, options) {
-  const response = await api.fetchApi(url, options);
-  const text = await response.text();
-  let data = {};
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = {};
+function unregisterLayoutSync(task) {
+  layoutSyncTasks.delete(task);
+  if (!layoutSyncTasks.size && layoutSyncTimer) {
+    window.clearInterval(layoutSyncTimer);
+    layoutSyncTimer = 0;
+  }
+}
+
+function detectLightTheme() {
+  const values = [];
+  try {
+    values.push(app.extensionManager?.setting?.get?.("Comfy.ColorPalette"));
+  } catch {}
+  try {
+    values.push(app.ui?.settings?.getSettingValue?.("Comfy.ColorPalette"));
+  } catch {}
+  for (const value of values) {
+    const text = String(value || "").toLowerCase();
+    if (!text) continue;
+    if (text.includes("light")) return true;
+    if (text.includes("dark")) return false;
+  }
+
+  const style = getComputedStyle(document.documentElement);
+  for (const name of ["--comfy-menu-bg", "--bg-color"]) {
+    const raw = style.getPropertyValue(name).trim();
+    const match = raw.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+    if (match) {
+      const r = Number(match[1]);
+      const g = Number(match[2]);
+      const b = Number(match[3]);
+      return (r * 299 + g * 587 + b * 114) / 1000 > 140;
     }
   }
-  if (!response.ok) {
-    throw new Error(data.error || `请求失败 (${response.status})`);
-  }
-  return data;
-}
-
-function resolveThumb(raw) {
-  return String(raw || "").trim();
-}
-
-function hideWidget(widget) {
-  if (!widget) return;
-  widget.hidden = true;
-  widget.computeSize = () => [0, -4];
-  widget.computeLayoutSize = () => ({ minHeight: 0, maxHeight: 0, minWidth: 0 });
-  widget.draw = () => {};
-  if (widget.element) {
-    widget.element.style.display = "none";
-  }
-}
-
-function makeButton(label, className, onClick) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = `pb-btn ${className}`;
-  button.textContent = label;
-  button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    onClick();
-  });
-  return button;
+  return false;
 }
 
 function setupNode(node) {
@@ -65,289 +86,333 @@ function setupNode(node) {
   const textWidget = node.widgets?.find((w) => w.name === "prompt_text");
   const idWidget = node.widgets?.find((w) => w.name === "selected_id");
   const negativeTextWidget = node.widgets?.find((w) => w.name === "negative_text");
+  const loraPositionWidget = node.widgets?.find((w) => w.name === "lora_position");
+  const listOutputsWidget = node.widgets?.find(
+    (w) => w.name === "show_list_outputs"
+  );
   hideWidget(textWidget);
   hideWidget(idWidget);
   hideWidget(negativeTextWidget);
+  hideWidget(loraPositionWidget);
 
-  const SORT_OPTIONS = [
-    { value: "updated_asc", label: "更新时间升序" },
-    { value: "updated_desc", label: "更新时间降序" },
-    { value: "title_asc", label: "标题升序" },
-    { value: "title_desc", label: "标题降序" },
-  ];
-  const SORT_KEY = "promptbox_sort";
   const savedSort = window.localStorage.getItem(SORT_KEY);
+  const savedFontSize = window.localStorage.getItem(FONT_SIZE_KEY) || "default";
+  const savedThumbRatio = window.localStorage.getItem(THUMB_RATIO_KEY) || "1:1";
+  // 默认开启：未显式设置过（null）视为开
+  const savedAutoThumb = window.localStorage.getItem(AUTO_THUMB_KEY);
+  const savedLoraPosition = window.localStorage.getItem(LORA_POSITION_KEY) || "开头";
 
   const state = {
     keyword: "",
     category: "",
+    groupFilter: 0,
     sort: SORT_OPTIONS.some((option) => option.value === savedSort)
       ? savedSort
-      : "updated_desc",
+      : DEFAULT_SORT,
     prompts: [],
     categories: [],
     groups: [],
     tags: [],
     selectedTags: [],
     collapsed: new Set(),
+    collapsedInitialized: false,
+    collapsedSelectedId: 0,
     selectedId: Number(idWidget?.value || 0) || 0,
     editingId: null,
     thumbUrl: "",
     editingGroupId: null,
     groupThumbUrl: "",
+    mergeTargetId: null,
     editingTags: [],
+    editingVariants: [],
+    editingVariantIndex: 0,
     previewPrompt: null,
+    previewVariants: [],
+    previewVariantIndex: 0,
+    fontSize: ["default", "md", "lg", "xl"].includes(savedFontSize)
+      ? savedFontSize
+      : "default",
+    thumbRatio: ["1:1", "4:3", "3:2"].includes(savedThumbRatio)
+      ? savedThumbRatio
+      : "1:1",
+    autoThumb: savedAutoThumb === null ? true : savedAutoThumb === "1",
+    loraPosition: ["开头", "结尾"].includes(savedLoraPosition)
+      ? savedLoraPosition
+      : "开头",
+    listScrollTop: 0,
   };
 
   const root = document.createElement("div");
   root.className = "pb-root";
-  root.innerHTML = `
-    <div class="pb-toolbar">
-      <input class="pb-search" type="search" placeholder="搜索标题或内容…" />
-      <div class="pb-category-filter pb-filter">
-        <button class="pb-filter-btn pb-category-btn" type="button">
-          <span class="pb-filter-label">全部分类</span>
-          <span class="pb-filter-arrow">▾</span>
-        </button>
-        <div class="pb-filter-menu" hidden></div>
-      </div>
-      <div class="pb-tag-filter pb-filter">
-        <button class="pb-filter-btn pb-tag-btn" type="button">
-          <span class="pb-tag-filter-label">全部标签</span>
-          <span class="pb-filter-arrow">▾</span>
-        </button>
-        <div class="pb-filter-menu pb-tag-menu" hidden></div>
-      </div>
-      <button class="pb-btn pb-icon-btn pb-locate-btn" type="button" title="定位当前选中的提示词">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="7" />
-          <circle cx="12" cy="12" r="2" />
-          <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-        </svg>
-      </button>
-      <div class="pb-sort-filter">
-        <button class="pb-btn pb-icon-btn pb-sort-btn" type="button" title="排序">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 6h11M4 12h7M4 18h4" />
-            <path d="M17 10v9M14 16l3 3 3-3" />
-          </svg>
-        </button>
-        <div class="pb-filter-menu pb-sort-menu" hidden></div>
-      </div>
-      <button class="pb-btn pb-stats-open" type="button">统计</button>
-      <button class="pb-btn pb-primary pb-add" type="button">+ 新增</button>
-    </div>
-    <div class="pb-status"></div>
-    <div class="pb-list"></div>
-    <div class="pb-editor" hidden>
-      <div class="pb-editor-head">
-        <span class="pb-editor-title">新增提示词</span>
-        <div class="pb-editor-head-actions">
-          <button class="pb-btn pb-primary pb-save" type="button">保存</button>
-          <button class="pb-btn pb-cancel" type="button">取消</button>
-        </div>
-      </div>
-      <div class="pb-editor-body">
-      <label class="pb-field">
-        <span>标题</span>
-        <input class="pb-input-title" type="text" placeholder="留空则自动截取内容" />
-      </label>
-      <label class="pb-field">
-        <span>分类</span>
-        <input class="pb-input-category" type="text" placeholder="文生图 / 图片编辑 / 文生视频" />
-      </label>
-      <label class="pb-field">
-        <span>分组</span>
-        <input class="pb-input-group" type="text" placeholder="人物 / 风景 / 风格" />
-      </label>
-      <label class="pb-field">
-        <span>标签</span>
-        <div class="pb-tag-edit">
-          <div class="pb-tag-chips"></div>
-          <input class="pb-input-tags" type="text" placeholder="输入后回车添加，可多个" />
-        </div>
-      </label>
-      <label class="pb-field">
-        <span>正向提示词</span>
-        <textarea class="pb-input-content pb-input-positive" rows="4" placeholder="填写正向提示词…"></textarea>
-      </label>
-      <label class="pb-field">
-        <span>负向提示词</span>
-        <textarea class="pb-input-content pb-input-negative" rows="2" placeholder="填写负向提示词…"></textarea>
-      </label>
-      <label class="pb-field">
-        <span>缩略图</span>
-        <div class="pb-thumb-edit">
-          <div class="pb-thumb-preview"></div>
-          <input class="pb-input-thumb-url" type="text" placeholder="图片 URL，或选择下方文件上传" />
-        </div>
-        <input class="pb-input-thumb-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
-      </label>
-      </div>
-    </div>
-    <div class="pb-editor pb-group-editor" hidden>
-      <div class="pb-editor-head">
-        <span class="pb-editor-title">编辑分组</span>
-        <div class="pb-editor-head-actions">
-          <button class="pb-btn pb-primary pb-group-save" type="button">保存</button>
-          <button class="pb-btn pb-group-cancel" type="button">取消</button>
-        </div>
-      </div>
-      <div class="pb-editor-body">
-      <label class="pb-field">
-        <span>分组名称</span>
-        <input class="pb-group-name-input" type="text" placeholder="分组名称" />
-      </label>
-      <label class="pb-field">
-        <span>缩略图</span>
-        <div class="pb-thumb-edit">
-          <div class="pb-group-thumb-preview pb-thumb-preview"></div>
-          <input class="pb-group-thumb-url pb-input-thumb-url" type="text" placeholder="图片 URL，或选择下方文件上传" />
-        </div>
-        <input class="pb-group-thumb-file pb-input-thumb-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
-      </label>
-      </div>
-    </div>
-    <div class="pb-editor pb-stats" hidden>
-      <div class="pb-editor-head">
-        <span class="pb-editor-title">统计信息</span>
-        <div class="pb-editor-head-actions">
-          <span class="pb-stats-message"></span>
-          <button class="pb-btn pb-stats-clean" type="button">数据清理</button>
-          <button class="pb-btn pb-stats-close" type="button">关闭</button>
-        </div>
-      </div>
-      <div class="pb-stats-body">
-        <div class="pb-stat-grid">
-          <div class="pb-stat"><span class="pb-stat-label">提示词</span><span class="pb-stat-value pb-stat-prompts">-</span></div>
-          <div class="pb-stat"><span class="pb-stat-label">分类</span><span class="pb-stat-value pb-stat-categories">-</span></div>
-          <div class="pb-stat"><span class="pb-stat-label">分组</span><span class="pb-stat-value pb-stat-groups">-</span></div>
-          <div class="pb-stat"><span class="pb-stat-label">标签</span><span class="pb-stat-value pb-stat-tags">-</span></div>
-          <div class="pb-stat"><span class="pb-stat-label">缩略图</span><span class="pb-stat-value pb-stat-thumbs">-</span></div>
-          <div class="pb-stat"><span class="pb-stat-label">数据库</span><span class="pb-stat-value pb-stat-db">-</span></div>
-          <div class="pb-stat"><span class="pb-stat-label">可清理</span><span class="pb-stat-value pb-stat-orphans">-</span></div>
-        </div>
-        <div class="pb-stats-section">
-          <div class="pb-stats-title">分类分布</div>
-          <div class="pb-stats-list pb-stats-cats"></div>
-        </div>
-        <div class="pb-stats-section">
-          <div class="pb-stats-title">分组分布</div>
-          <div class="pb-stats-list pb-stats-groups-list"></div>
-        </div>
-        <div class="pb-stats-section">
-          <div class="pb-stats-title">标签分布</div>
-          <div class="pb-stats-list pb-stats-tags-list"></div>
-        </div>
-      </div>
-    </div>
-    <div class="pb-editor pb-preview" hidden>
-      <div class="pb-editor-head">
-        <span class="pb-editor-title pb-preview-title">预览提示词</span>
-        <div class="pb-editor-head-actions">
-          <span class="pb-preview-message"></span>
-          <button class="pb-btn pb-primary pb-preview-save" type="button">保存</button>
-          <button class="pb-btn pb-preview-close" type="button">关闭</button>
-        </div>
-      </div>
-      <div class="pb-editor-body">
-        <div class="pb-preview-tags"></div>
-        <div class="pb-field">
-          <div class="pb-preview-field-head">
-            <span>正向提示词</span>
-            <button class="pb-btn pb-preview-copy-positive" type="button">复制</button>
-          </div>
-          <textarea class="pb-preview-content pb-preview-positive" placeholder="正向提示词内容"></textarea>
-        </div>
-        <div class="pb-field">
-          <div class="pb-preview-field-head">
-            <span>负向提示词</span>
-            <button class="pb-btn pb-preview-copy-negative" type="button">复制</button>
-          </div>
-          <textarea class="pb-preview-content pb-preview-negative" rows="2" placeholder="负向提示词内容"></textarea>
-        </div>
-      </div>
-    </div>
-  `;
+  root.innerHTML = PANEL_HTML;
 
-  const els = {
-    search: root.querySelector(".pb-search"),
-    categoryBtn: root.querySelector(".pb-category-btn"),
-    categoryLabel: root.querySelector(".pb-filter-label"),
-    categoryMenu: root.querySelector(".pb-filter-menu"),
-    tagBtn: root.querySelector(".pb-tag-btn"),
-    tagLabel: root.querySelector(".pb-tag-filter-label"),
-    tagMenu: root.querySelector(".pb-tag-menu"),
-    sortBtn: root.querySelector(".pb-sort-btn"),
-    sortMenu: root.querySelector(".pb-sort-menu"),
-    locate: root.querySelector(".pb-locate-btn"),
-    statsOpen: root.querySelector(".pb-stats-open"),
-    add: root.querySelector(".pb-add"),
-    status: root.querySelector(".pb-status"),
-    list: root.querySelector(".pb-list"),
-    editor: root.querySelector(".pb-editor"),
-    editorTitle: root.querySelector(".pb-editor-title"),
-    inputTitle: root.querySelector(".pb-input-title"),
-    inputPositive: root.querySelector(".pb-input-positive"),
-    inputNegative: root.querySelector(".pb-input-negative"),
-    inputCategory: root.querySelector(".pb-input-category"),
-    inputGroup: root.querySelector(".pb-input-group"),
-    tagChips: root.querySelector(".pb-tag-chips"),
-    inputTags: root.querySelector(".pb-input-tags"),
-    inputThumbUrl: root.querySelector(".pb-input-thumb-url"),
-    inputThumbFile: root.querySelector(".pb-input-thumb-file"),
-    thumbPreview: root.querySelector(".pb-thumb-preview"),
-    save: root.querySelector(".pb-save"),
-    cancel: root.querySelector(".pb-cancel"),
-    groupEditor: root.querySelector(".pb-group-editor"),
-    groupNameInput: root.querySelector(".pb-group-name-input"),
-    groupThumbUrl: root.querySelector(".pb-group-thumb-url"),
-    groupThumbFile: root.querySelector(".pb-group-thumb-file"),
-    groupThumbPreview: root.querySelector(".pb-group-thumb-preview"),
-    groupSave: root.querySelector(".pb-group-save"),
-    groupCancel: root.querySelector(".pb-group-cancel"),
-    stats: root.querySelector(".pb-stats"),
-    statsClose: root.querySelector(".pb-stats-close"),
-    statsClean: root.querySelector(".pb-stats-clean"),
-    statsMessage: root.querySelector(".pb-stats-message"),
-    statsPrompts: root.querySelector(".pb-stat-prompts"),
-    statsCategories: root.querySelector(".pb-stat-categories"),
-    statsGroups: root.querySelector(".pb-stat-groups"),
-    statsTags: root.querySelector(".pb-stat-tags"),
-    statsThumbs: root.querySelector(".pb-stat-thumbs"),
-    statsDb: root.querySelector(".pb-stat-db"),
-    statsOrphans: root.querySelector(".pb-stat-orphans"),
-    statsCatsList: root.querySelector(".pb-stats-cats"),
-    statsGroupsList: root.querySelector(".pb-stats-groups-list"),
-    statsTagsList: root.querySelector(".pb-stats-tags-list"),
-    previewTags: root.querySelector(".pb-preview-tags"),
-    preview: root.querySelector(".pb-preview"),
-    previewTitle: root.querySelector(".pb-preview-title"),
-    previewPositive: root.querySelector(".pb-preview-positive"),
-    previewNegative: root.querySelector(".pb-preview-negative"),
-    previewCopyPositive: root.querySelector(".pb-preview-copy-positive"),
-    previewCopyNegative: root.querySelector(".pb-preview-copy-negative"),
-    previewSave: root.querySelector(".pb-preview-save"),
-    previewMessage: root.querySelector(".pb-preview-message"),
-    previewClose: root.querySelector(".pb-preview-close"),
-  };
+  const els = queryElements(root);
+
+  // 切换工作流标签时节点 DOM 会隐藏或重挂载，浏览器会把列表 scrollTop 归零。
+  // 记住用户实际滚动到的位置，节点重新可见后恢复。
+  let listVisible = false;
+  let listScrollRestoreFrame = 0;
+  let listScrollUnlockFrame = 0;
+  let listScrollRestoring = false;
+  let listScrollNeedsRestore = false;
+
+  function isListRendered() {
+    return els.list.isConnected && els.list.clientHeight > 0;
+  }
+
+  function rememberListScroll() {
+    if (listScrollRestoring || listScrollNeedsRestore || !isListRendered()) return;
+    state.listScrollTop = els.list.scrollTop;
+  }
+
+  // 立即恢复滚动位置。ResizeObserver / MutationObserver 回调都发生在浏览器绘制前，
+  // 在这里同步写入 scrollTop 才能避免切回标签时先闪一帧顶部内容再跳回
+  function restoreListScrollNow() {
+    if (!isListRendered()) return false;
+    const target = Math.min(
+      state.listScrollTop,
+      Math.max(0, els.list.scrollHeight - els.list.clientHeight)
+    );
+    listScrollNeedsRestore = false;
+    if (Math.abs(els.list.scrollTop - target) < 1) return true;
+    listScrollRestoring = true;
+    els.list.scrollTop = target;
+    if (!listScrollUnlockFrame) {
+      listScrollUnlockFrame = window.requestAnimationFrame(() => {
+        listScrollUnlockFrame = 0;
+        listScrollRestoring = false;
+      });
+    }
+    return true;
+  }
+
+  function scheduleListScrollRestore() {
+    listScrollNeedsRestore = true;
+    if (restoreListScrollNow()) {
+      if (listScrollRestoreFrame) {
+        cancelAnimationFrame(listScrollRestoreFrame);
+        listScrollRestoreFrame = 0;
+      }
+      return;
+    }
+    if (listScrollRestoreFrame) return;
+    let attempts = 0;
+    const run = () => {
+      listScrollRestoreFrame = 0;
+      if (restoreListScrollNow()) return;
+      // 重挂载后布局可能分帧稳定，连续等待几帧再恢复
+      if (attempts < 30) {
+        attempts += 1;
+        listScrollRestoreFrame = window.requestAnimationFrame(run);
+      }
+    };
+    listScrollRestoreFrame = window.requestAnimationFrame(run);
+  }
+
+  els.list.addEventListener("scroll", rememberListScroll, { passive: true });
+
+  // 拖动节点改变宽度（或字号/缩略图比例变化）时，按新宽度动态重排卡片标签；
+  // rAF 节流，拖拽过程中每帧最多重排一次
+  let tagRelayoutFrame = 0;
+  function scheduleTagRelayout() {
+    if (tagRelayoutFrame) return;
+    tagRelayoutFrame = window.requestAnimationFrame(() => {
+      tagRelayoutFrame = 0;
+      ctx.relayoutTags?.();
+    });
+  }
+
+  function applyFontSize(value) {
+    const size = ["default", "md", "lg", "xl"].includes(value) ? value : "default";
+    state.fontSize = size;
+    root.classList.toggle("pb-font-md", size === "md");
+    root.classList.toggle("pb-font-lg", size === "lg");
+    root.classList.toggle("pb-font-xl", size === "xl");
+    window.localStorage.setItem(FONT_SIZE_KEY, size);
+    // 字号变了 chip 宽度跟着变，需要重排标签
+    scheduleTagRelayout();
+  }
+
+  function applyThumbRatio(value) {
+    const ratio = value === "4:3" || value === "3:2" ? value : "1:1";
+    state.thumbRatio = ratio;
+    root.classList.toggle("pb-thumb-43", ratio === "4:3");
+    root.classList.toggle("pb-thumb-32", ratio === "3:2");
+    window.localStorage.setItem(THUMB_RATIO_KEY, ratio);
+    // 缩略图宽度变了信息区宽度跟着变，需要重排标签
+    scheduleTagRelayout();
+  }
+
+  function applyAutoThumb(value) {
+    state.autoThumb = Boolean(value);
+    window.localStorage.setItem(AUTO_THUMB_KEY, state.autoThumb ? "1" : "0");
+  }
+
+  function applyLoraPosition(value) {
+    const position = value === "结尾" ? "结尾" : "开头";
+    state.loraPosition = position;
+    window.localStorage.setItem(LORA_POSITION_KEY, position);
+    // 位置通过隐藏控件传给后端节点执行时拼接
+    if (loraPositionWidget) loraPositionWidget.value = position;
+  }
+
+  function readListOutputsEnabled() {
+    if (!listOutputsWidget) return true;
+    const value = listOutputsWidget.value;
+    if (typeof value === "boolean") return value;
+    if (value === "true" || value === "1") return true;
+    if (value === "false" || value === "0") return false;
+    return true;
+  }
+
+
+
+  // 切换“列表输出”会增删 list长度 输出插槽，插槽行高把面板顶边往下/往上推，
+  // --pb-vue-offset 若等 800ms 轮询才刷新，底部会先错位再跳回（跳变）。
+  // 插槽变更后预约一帧重测：rAF 时 Vue 已 flush、布局已稳定，量到的才是新位置。
+  // 注意：下方 syncListOutputs 的初始调用发生得很早，此声明必须保持在它之前。
+  let vueOffsetRaf = 0;
+  function scheduleVueOffsetSync() {
+    if (vueOffsetRaf) return;
+    vueOffsetRaf = requestAnimationFrame(() => {
+      vueOffsetRaf = 0;
+      syncVueOffset();
+    });
+  }
+
+  function isListLengthSlot(slot) {
+    if (!slot) return false;
+    const text = `${slot.name || ""} ${slot.label || ""} ${slot.localized_name || ""}`;
+    return text.includes("list长度");
+  }
+
+  // 前两个提示词插槽始终保留，只根据“列表输出”开关切换显示名和输出内容；
+  // list长度插槽仅在开启“列表输出”时显示
+  function syncListOutputs() {
+    const outputs = Array.isArray(node.outputs) ? node.outputs : [];
+    const enabled = readListOutputsEnabled();
+    const labels = enabled ? LIST_OUTPUT_LABELS : BASE_OUTPUT_LABELS;
+    let labelChanged = false;
+    for (let i = 0; i < Math.min(outputs.length, labels.length); i += 1) {
+      const slot = outputs[i];
+      if (!slot) continue;
+      if (slot.label !== labels[i] || slot.localized_name !== labels[i]) {
+        slot.label = labels[i];
+        slot.localized_name = labels[i];
+        labelChanged = true;
+      }
+    }
+
+    let structureChanged = false;
+    if (enabled) {
+      if (!outputs.some(isListLengthSlot)) {
+        if (typeof node.addOutput === "function") {
+          node.addOutput("list长度", "INT", {
+            label: "list长度",
+            localized_name: "list长度",
+          });
+        } else {
+          outputs.push({
+            name: "list长度",
+            type: "INT",
+            label: "list长度",
+            localized_name: "list长度",
+          });
+        }
+        structureChanged = true;
+      }
+    } else {
+      for (let i = outputs.length - 1; i >= 0; i -= 1) {
+        if (!isListLengthSlot(outputs[i])) continue;
+        if (typeof node.removeOutput === "function") {
+          node.removeOutput(i);
+        } else {
+          outputs.splice(i, 1);
+        }
+        structureChanged = true;
+      }
+    }
+
+    if (labelChanged) {
+      node.setDirtyCanvas?.(true, true);
+      app.graph?.setDirtyCanvas?.(true, true);
+      node.graph?.trigger?.("node:slot-label:changed", { nodeId: node.id });
+    }
+    if (structureChanged) {
+      node.setDirtyCanvas?.(true, true);
+      app.graph?.setDirtyCanvas?.(true, true);
+      scheduleVueOffsetSync();
+    }
+  }
+
+  // “列表输出”开关变化时同步输出插槽显隐
+  if (listOutputsWidget) {
+    const originalListOutputsCallback = listOutputsWidget.callback;
+    listOutputsWidget.callback = function (...args) {
+      const result = originalListOutputsCallback?.apply(this, args);
+      syncListOutputs();
+      return result;
+    };
+  }
+
+  // 设置存在 localStorage 且按节点实例读入：一个节点改了设置，其余节点
+  // 随共享布局轮询（800ms）跟随，无需刷新页面
+  function syncSettingsFromStorage() {
+    const font = window.localStorage.getItem(FONT_SIZE_KEY) || "default";
+    if (font !== state.fontSize) applyFontSize(font);
+    const ratio = window.localStorage.getItem(THUMB_RATIO_KEY) || "1:1";
+    if (ratio !== state.thumbRatio) applyThumbRatio(ratio);
+    const auto = window.localStorage.getItem(AUTO_THUMB_KEY);
+    const autoThumb = auto === null ? true : auto === "1";
+    if (autoThumb !== state.autoThumb) state.autoThumb = autoThumb;
+    const lora = window.localStorage.getItem(LORA_POSITION_KEY) || "开头";
+    if (lora !== state.loraPosition) applyLoraPosition(lora);
+  }
+
+  applyFontSize(state.fontSize);
+  applyThumbRatio(state.thumbRatio);
+  applyLoraPosition(state.loraPosition);
+  syncListOutputs();
+
+  const ctx = { state, els, root };
+  const renderer = createRenderer(ctx);
+  const editor = createEditor(ctx);
+  Object.assign(ctx, renderer, editor);
+  Object.assign(ctx, {
+    setStatus,
+    applySelection,
+    loadAll,
+    locateSelected,
+    applyFontSize,
+    applyThumbRatio,
+    applyAutoThumb,
+    applyLoraPosition,
+  });
+
+  // 观察列表宽度：拖动节点改变宽度时动态重排标签，
+  // 观察 DOM 元素而非依赖 node.onResize，可同时覆盖经典画布与 Vue Nodes 两种模式
+  const listResizeObserver = new ResizeObserver(() => {
+    const visible = els.list.clientHeight > 0;
+    if (!visible) listScrollNeedsRestore = true;
+    if (visible && !listVisible) scheduleListScrollRestore();
+    listVisible = visible;
+    scheduleTagRelayout();
+  });
+  listResizeObserver.observe(els.list);
 
   function setStatus(message, ok = false) {
     els.status.textContent = message || "";
     els.status.classList.toggle("pb-status-ok", Boolean(ok) && Boolean(message));
-  }
-
-  function updateSelectionUI() {
-    const selected = Number(state.selectedId) || 0;
-    els.list.querySelectorAll(".pb-card").forEach((card) => {
-      card.classList.toggle("pb-selected", Number(card.dataset.id) === selected);
-    });
-    els.list.querySelectorAll(".pb-group").forEach((group) => {
-      group.classList.toggle(
-        "pb-selected",
-        Boolean(group.querySelector(".pb-card.pb-selected"))
+    // 编辑面板是覆盖层，错误提示同时显示在对应面板头部
+    for (const element of [els.editorMessage, els.groupMessage]) {
+      if (!element) continue;
+      element.textContent = message || "";
+      element.title = message || "";
+      element.classList.toggle(
+        "pb-status-ok",
+        Boolean(ok) && Boolean(message)
       );
-    });
+    }
   }
 
   function applySelection(id, content, negativeContent) {
@@ -355,916 +420,47 @@ function setupNode(node) {
     if (textWidget) textWidget.value = content || "";
     if (negativeTextWidget) negativeTextWidget.value = negativeContent || "";
     if (idWidget) idWidget.value = id;
-    updateSelectionUI();
+    ctx.updateSelectionUI();
     app.graph?.setDirtyCanvas(true, true);
   }
 
-  function renderCategories() {
-    const current = state.category || "";
-    els.categoryLabel.textContent = current || "全部分类";
-
-    const options = [
-      { value: "", text: "全部分类" },
-      ...state.categories.map((item) => ({
-        value: item.category,
-        text: `${item.category} (${item.count})`,
-      })),
-    ];
-
-    els.categoryMenu.innerHTML = "";
-    for (const option of options) {
-      const item = document.createElement("div");
-      item.className = "pb-filter-item";
-      if (option.value === current) item.classList.add("pb-filter-item-active");
-      item.textContent = option.text;
-      item.title = option.text;
-      item.addEventListener("click", () => {
-        state.category = option.value;
-        els.categoryMenu.hidden = true;
-        loadAll();
-      });
-      els.categoryMenu.appendChild(item);
-    }
-  }
-
-  const hoverPreview = document.createElement("div");
-  hoverPreview.className = "pb-hover-preview";
-  hoverPreview.hidden = true;
-  document.body.appendChild(hoverPreview);
-
-  function positionHoverPreview(event) {
-    const pad = 16;
-    const rect = hoverPreview.getBoundingClientRect();
-    let left = event.clientX + pad;
-    let top = event.clientY + pad;
-    if (left + rect.width > window.innerWidth - 8) {
-      left = event.clientX - rect.width - pad;
-    }
-    if (top + rect.height > window.innerHeight - 8) {
-      top = event.clientY - rect.height - pad;
-    }
-    hoverPreview.style.left = `${Math.max(8, left)}px`;
-    hoverPreview.style.top = `${Math.max(8, top)}px`;
-  }
-
-  function showHoverPreview(event, src) {
-    if (!src) return;
-    hoverPreview.innerHTML = "";
-    const big = document.createElement("img");
-    big.src = src;
-    big.alt = "缩略图大图";
-    hoverPreview.appendChild(big);
-    hoverPreview.hidden = false;
-    positionHoverPreview(event);
-  }
-
-  function hideHoverPreview() {
-    hoverPreview.hidden = true;
-  }
-
-  function attachThumbHover(img, src) {
-    img.addEventListener("mouseenter", (event) => showHoverPreview(event, src));
-    img.addEventListener("mousemove", positionHoverPreview);
-    img.addEventListener("mouseleave", hideHoverPreview);
-  }
-
-  function buildTagChip(name, onRemove) {
-    const chip = document.createElement("span");
-    chip.className = "pb-chip";
-    const text = document.createElement("span");
-    text.textContent = name;
-    chip.appendChild(text);
-    if (onRemove) {
-      const close = document.createElement("span");
-      close.className = "pb-chip-close";
-      close.textContent = "×";
-      close.addEventListener("click", (event) => {
-        event.stopPropagation();
-        onRemove(name);
-      });
-      chip.appendChild(close);
-    }
-    return chip;
-  }
-
-  function renderTagFilter() {
-    els.tagLabel.textContent = state.selectedTags.length
-      ? `标签 (${state.selectedTags.length})`
-      : "全部标签";
-
-    els.tagMenu.innerHTML = "";
-    if (!state.tags.length) {
-      const empty = document.createElement("div");
-      empty.className = "pb-filter-empty";
-      empty.textContent = "暂无标签";
-      els.tagMenu.appendChild(empty);
-      return;
-    }
-
-    const clear = document.createElement("div");
-    clear.className = "pb-filter-item";
-    clear.textContent = "清除标签筛选";
-    clear.addEventListener("click", () => {
-      state.selectedTags = [];
-      els.tagMenu.hidden = true;
-      renderTagFilter();
-      loadAll();
-    });
-    els.tagMenu.appendChild(clear);
-
-    for (const tag of state.tags) {
-      const item = document.createElement("div");
-      item.className = "pb-filter-item";
-      if (state.selectedTags.includes(tag.name)) {
-        item.classList.add("pb-filter-item-active");
-      }
-      item.textContent = `${tag.name} (${tag.count})`;
-      item.title = item.textContent;
-      item.addEventListener("click", (event) => {
-        event.stopPropagation();
-        const index = state.selectedTags.indexOf(tag.name);
-        if (index >= 0) {
-          state.selectedTags.splice(index, 1);
-        } else {
-          state.selectedTags.push(tag.name);
-        }
-        renderTagFilter();
-        loadAll();
-      });
-      els.tagMenu.appendChild(item);
-    }
-  }
-
-  function renderSort() {
-    const current =
-      SORT_OPTIONS.find((option) => option.value === state.sort) ||
-      SORT_OPTIONS[0];
-    els.sortBtn.title = `排序：${current.label}`;
-
-    els.sortMenu.innerHTML = "";
-    for (const option of SORT_OPTIONS) {
-      const item = document.createElement("div");
-      item.className = "pb-filter-item";
-      if (option.value === state.sort) item.classList.add("pb-filter-item-active");
-      item.textContent = option.label;
-      item.addEventListener("click", () => {
-        state.sort = option.value;
-        window.localStorage.setItem(SORT_KEY, option.value);
-        els.sortMenu.hidden = true;
-        renderSort();
-        loadAll();
-      });
-      els.sortMenu.appendChild(item);
-    }
-  }
-
-  function renderEditingTags() {
-    els.tagChips.innerHTML = "";
-    for (const tag of state.editingTags) {
-      els.tagChips.appendChild(
-        buildTagChip(tag, (name) => {
-          state.editingTags = state.editingTags.filter((item) => item !== name);
-          renderEditingTags();
-        })
-      );
-    }
-  }
-
-  function addEditingTag(raw) {
-    const name = String(raw || "").trim().slice(0, 32);
-    if (!name) return;
-    if (!state.editingTags.some((tag) => tag.toLowerCase() === name.toLowerCase())) {
-      state.editingTags.push(name);
-    }
-    els.inputTags.value = "";
-    renderEditingTags();
-  }
-
-  function attachSuggestions(input, getOptions) {
-    const box = document.createElement("div");
-    box.className = "pb-suggest";
-    box.hidden = true;
-    input.parentElement.classList.add("pb-field-suggest");
-    input.parentElement.appendChild(box);
-
-    const render = () => {
-      const keyword = input.value.trim().toLowerCase();
-      const options = getOptions().filter((raw) => {
-        const label = typeof raw === "string" ? raw : raw.label;
-        const value = typeof raw === "string" ? raw : raw.value;
-        if (!keyword) return true;
-        return (
-          label.toLowerCase().includes(keyword) ||
-          value.toLowerCase().includes(keyword)
-        );
-      });
-
-      box.innerHTML = "";
-      if (!options.length) {
-        box.hidden = true;
-        return;
-      }
-
-      for (const raw of options.slice(0, 50)) {
-        const option =
-          typeof raw === "string" ? { value: raw, label: raw } : raw;
-        const item = document.createElement("div");
-        item.className = "pb-suggest-item";
-        item.textContent = option.label;
-        item.title = option.label;
-        item.addEventListener("mousedown", (event) => {
-          event.preventDefault();
-          if (option.onPick) {
-            option.onPick();
-          } else {
-            input.value = option.value;
-          }
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-          box.hidden = true;
-        });
-        item.addEventListener("click", (event) => event.preventDefault());
-        box.appendChild(item);
-      }
-      box.hidden = false;
-    };
-
-    input.addEventListener("focus", render);
-    input.addEventListener("input", render);
-    input.addEventListener("blur", () => {
-      window.setTimeout(() => {
-        box.hidden = true;
-      }, 100);
-    });
-  }
-
-  attachSuggestions(els.inputCategory, () =>
-    state.categories.map((item) => item.category)
-  );
-  attachSuggestions(els.inputGroup, () => {
-    const typedCategory = els.inputCategory.value.trim();
-    const groups = typedCategory
-      ? state.groups.filter((group) => group.category === typedCategory)
-      : state.groups;
-    return groups.map((group) => ({
-      value: group.name,
-      label: typedCategory ? group.name : `${group.category} / ${group.name}`,
-      onPick: () => {
-        els.inputCategory.value = group.category;
-        els.inputGroup.value = group.name;
-      },
-    }));
-  });
-  attachSuggestions(els.inputTags, () =>
-    state.tags.map((tag) => ({
-      value: tag.name,
-      label: `${tag.name} (${tag.count})`,
-      onPick: () => addEditingTag(tag.name),
-    }))
-  );
-
-  els.inputTags.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === "," || event.key === "，") {
-      event.preventDefault();
-      addEditingTag(els.inputTags.value);
-      return;
-    }
-    if (event.key === "Backspace" && !els.inputTags.value && state.editingTags.length) {
-      state.editingTags.pop();
-      renderEditingTags();
-    }
-  });
-
-  function buildCard(prompt) {
-    const card = document.createElement("div");
-    card.className = "pb-card";
-    card.dataset.id = String(prompt.id);
-
-    const thumb = document.createElement("div");
-    thumb.className = "pb-thumb";
-    const thumbSrc = resolveThumb(prompt.thumbnail);
-    const initial = (prompt.title || prompt.content || "?").slice(0, 1);
-    if (thumbSrc) {
-      const img = document.createElement("img");
-      img.src = thumbSrc;
-      img.alt = prompt.title || "";
-      img.loading = "lazy";
-      img.addEventListener("error", () => {
-        img.remove();
-        thumb.textContent = initial;
-      });
-      attachThumbHover(img, thumbSrc);
-      thumb.appendChild(img);
-    } else {
-      thumb.textContent = initial;
-    }
-
-    const info = document.createElement("div");
-    info.className = "pb-info";
-
-    const titleRow = document.createElement("div");
-    titleRow.className = "pb-card-title-row";
-
-    const title = document.createElement("div");
-    title.className = "pb-card-title";
-    title.textContent = prompt.title || "(无标题)";
-    titleRow.appendChild(title);
-
-    const content = document.createElement("div");
-    content.className = "pb-card-content";
-    content.textContent = prompt.content || "";
-
-    info.append(titleRow, content);
-
-    const negativeContent = String(prompt.negative_content || "").trim();
-    if (negativeContent) {
-      card.classList.add("pb-has-negative");
-      const negative = document.createElement("div");
-      negative.className = "pb-card-negative";
-      negative.textContent = `负向：${negativeContent}`;
-      info.appendChild(negative);
-    }
-
-    const tags = prompt.tags || [];
-    if (tags.length) {
-      const tagRow = document.createElement("div");
-      tagRow.className = "pb-card-tags";
-      for (const tag of tags.slice(0, 3)) {
-        tagRow.appendChild(buildTagChip(tag));
-      }
-      if (tags.length > 3) {
-        const more = document.createElement("span");
-        more.className = "pb-chip pb-chip-more";
-        more.textContent = `+${tags.length - 3}`;
-        more.title = tags.slice(3).join("、");
-        tagRow.appendChild(more);
-      }
-      info.appendChild(tagRow);
-    }
-
-    card.addEventListener("click", () =>
-      applySelection(prompt.id, prompt.content, prompt.negative_content)
-    );
-
-    const actions = document.createElement("div");
-    actions.className = "pb-card-actions";
-    actions.append(
-      makeButton("预览", "", () => openPreview(prompt)),
-      makeButton("编辑", "", () => openEditor(prompt)),
-      makeButton("删除", "pb-danger", () => removePrompt(prompt))
-    );
-
-    card.append(thumb, info, actions);
-    return card;
-  }
-
-  function buildSection(section) {
-    const wrap = document.createElement("div");
-    wrap.className = "pb-group";
-    wrap.dataset.key = section.key;
-
-    const head = document.createElement("div");
-    head.className = "pb-group-head";
-
-    const arrow = document.createElement("span");
-    arrow.className = "pb-group-arrow";
-    arrow.textContent = state.collapsed.has(section.key) ? "▸" : "▾";
-
-    const groupThumb = document.createElement("span");
-    groupThumb.className = "pb-group-thumb";
-    const group = state.groups.find((item) => item.id === section.groupId);
-    const groupThumbSrc = resolveThumb(group?.thumbnail);
-    const groupInitial = (section.title || "组").slice(0, 1);
-    if (groupThumbSrc) {
-      const img = document.createElement("img");
-      img.src = groupThumbSrc;
-      img.alt = section.title;
-      img.loading = "lazy";
-      img.addEventListener("error", () => {
-        img.remove();
-        groupThumb.textContent = groupInitial;
-      });
-      attachThumbHover(img, groupThumbSrc);
-      groupThumb.appendChild(img);
-    } else {
-      groupThumb.textContent = groupInitial;
-    }
-
-    const name = document.createElement("span");
-    name.className = "pb-group-name";
-    name.textContent = section.title;
-
-    const category = document.createElement("span");
-    category.className = "pb-group-cat";
-    category.textContent = section.category;
-
-    const count = document.createElement("span");
-    count.className = "pb-group-count";
-    count.textContent = String(section.prompts.length);
-
-    head.append(arrow, groupThumb, name, category, count);
-
-    if (section.groupId) {
-      const groupActions = document.createElement("div");
-      groupActions.className = "pb-group-actions";
-      groupActions.append(
-        makeButton("编辑", "", () => openGroupEditor(section)),
-        makeButton("删除", "pb-danger", () => removeGroup(section))
-      );
-      head.appendChild(groupActions);
-    }
-
-    const body = document.createElement("div");
-    body.className = "pb-group-body";
-    body.hidden = state.collapsed.has(section.key);
-    for (const prompt of section.prompts) {
-      body.appendChild(buildCard(prompt));
-    }
-
-    head.addEventListener("click", () => {
-      const collapsed = state.collapsed.has(section.key);
-      if (collapsed) {
-        state.collapsed.delete(section.key);
-      } else {
-        state.collapsed.add(section.key);
-      }
-      body.hidden = !collapsed;
-      arrow.textContent = collapsed ? "▾" : "▸";
-    });
-
-    wrap.append(head, body);
-    return wrap;
-  }
-
-  function renderGroupThumbPreview() {
-    els.groupThumbPreview.innerHTML = "";
-    if (!state.groupThumbUrl) {
-      els.groupThumbPreview.textContent = "无图";
-      return;
-    }
-    const img = document.createElement("img");
-    img.src = state.groupThumbUrl;
-    img.alt = "分组缩略图预览";
-    img.addEventListener("error", () => {
-      els.groupThumbPreview.textContent = "失效";
-    });
-    els.groupThumbPreview.appendChild(img);
-  }
-
-  function openGroupEditor(section) {
-    const group = state.groups.find((item) => item.id === section.groupId);
-    state.editingGroupId = section.groupId;
-    state.groupThumbUrl = resolveThumb(group?.thumbnail);
-    els.groupNameInput.value = section.title;
-    els.groupThumbUrl.value = state.groupThumbUrl;
-    els.groupThumbFile.value = "";
-    renderGroupThumbPreview();
-    setStatus("");
-    els.groupEditor.hidden = false;
-    els.groupNameInput.focus();
-  }
-
-  function closeGroupEditor() {
-    els.groupEditor.hidden = true;
-    state.editingGroupId = null;
-    state.groupThumbUrl = "";
-    setStatus("");
-  }
-
-  async function uploadGroupThumbnail(file) {
-    if (!file) return;
-
-    const form = new FormData();
-    form.append("file", file);
-    setStatus("上传中…");
-
-    try {
-      const result = await requestJson(`${API_BASE}/upload`, {
-        method: "POST",
-        body: form,
-      });
-      state.groupThumbUrl = result.url || "";
-      els.groupThumbUrl.value = state.groupThumbUrl;
-      renderGroupThumbPreview();
-      setStatus("");
-    } catch (error) {
-      setStatus(error.message);
-    }
-  }
-
-  async function saveGroupEditor() {
-    const name = els.groupNameInput.value.trim();
-    if (!name) {
-      setStatus("分组名称不能为空");
-      return;
-    }
-
-    const groupId = state.editingGroupId;
-    if (!groupId) return;
-
-    els.groupSave.disabled = true;
-    try {
-      await requestJson(`${API_BASE}/groups/${groupId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, thumbnail: state.groupThumbUrl }),
-      });
-      closeGroupEditor();
-      await loadAll();
-    } catch (error) {
-      setStatus(error.message);
-    } finally {
-      els.groupSave.disabled = false;
-    }
-  }
-
-  async function removeGroup(section) {
-    const ok = window.confirm(
-      `确定删除分组「${section.title}」？\n组内提示词会保留，但变为未分组。`
-    );
-    if (!ok) return;
-
-    try {
-      await requestJson(`${API_BASE}/groups/${section.groupId}`, {
-        method: "DELETE",
-      });
-      await loadAll();
-    } catch (error) {
-      setStatus(error.message);
-    }
-  }
-
-  function renderList() {
-    els.list.innerHTML = "";
-
-    if (!state.prompts.length) {
-      const empty = document.createElement("div");
-      empty.className = "pb-empty";
-      empty.textContent =
-        state.keyword || state.category || state.selectedTags.length
-          ? "没有匹配的提示词"
-          : "还没有提示词，点击右上角「+ 新增」开始保存";
-      els.list.appendChild(empty);
-      return;
-    }
-
-    const sections = new Map();
-    for (const prompt of state.prompts) {
-      const key = prompt.group_id
-        ? `g${prompt.group_id}`
-        : `u:${prompt.category || DEFAULT_CATEGORY}`;
-      let section = sections.get(key);
-      if (!section) {
-        section = {
-          key,
-          groupId: prompt.group_id || 0,
-          title: prompt.group_name || "未分组",
-          category: prompt.category || DEFAULT_CATEGORY,
-          prompts: [],
-        };
-        sections.set(key, section);
-      }
-      section.prompts.push(prompt);
-    }
-
-    const ordered = [...sections.values()];
-    ordered.sort((a, b) => (a.groupId ? 0 : 1) - (b.groupId ? 0 : 1));
-
-    const fragment = document.createDocumentFragment();
-    for (const section of ordered) {
-      fragment.appendChild(buildSection(section));
-    }
-    els.list.appendChild(fragment);
-    updateSelectionUI();
-  }
-
-  function renderThumbPreview() {
-    els.thumbPreview.innerHTML = "";
-    if (!state.thumbUrl) {
-      els.thumbPreview.textContent = "无图";
-      return;
-    }
-    const img = document.createElement("img");
-    img.src = state.thumbUrl;
-    img.alt = "缩略图预览";
-    img.addEventListener("error", () => {
-      els.thumbPreview.textContent = "失效";
-    });
-    els.thumbPreview.appendChild(img);
-  }
-
-  function openEditor(prompt) {
-    state.editingId = prompt ? prompt.id : null;
-    state.thumbUrl = prompt ? resolveThumb(prompt.thumbnail) : "";
-    els.editorTitle.textContent = prompt ? "编辑提示词" : "新增提示词";
-    els.inputTitle.value = prompt?.title || "";
-    els.inputCategory.value = prompt?.category || "";
-    els.inputGroup.value = prompt?.group_name || "";
-    state.editingTags = [...(prompt?.tags || [])];
-    els.inputTags.value = "";
-    renderEditingTags();
-    els.inputPositive.value = prompt?.content || "";
-    els.inputNegative.value = prompt?.negative_content || "";
-    els.inputThumbUrl.value = state.thumbUrl;
-    els.inputThumbFile.value = "";
-    renderThumbPreview();
-    setStatus("");
-    els.editor.hidden = false;
-    els.inputPositive.focus();
-  }
-
-  function closeEditor() {
-    els.editor.hidden = true;
-    state.editingId = null;
-    state.thumbUrl = "";
-    state.editingTags = [];
-    renderEditingTags();
-    setStatus("");
-  }
+  // 并发触发的 loadAll 只认最后一次：旧请求的响应到达时直接丢弃，避免覆盖新数据
+  let loadAllSeq = 0;
 
   async function loadAll() {
-    const params = new URLSearchParams();
-    if (state.keyword) params.set("keyword", state.keyword);
-    if (state.category) params.set("category", state.category);
-    if (state.selectedTags.length) params.set("tags", state.selectedTags.join(","));
-    if (state.sort) params.set("sort", state.sort);
-    const query = params.toString();
-
+    const seq = ++loadAllSeq;
+    let results;
     try {
-      const [listResult, categoryResult, groupResult, tagResult] = await Promise.all([
-        requestJson(`${API_BASE}/prompts${query ? `?${query}` : ""}`),
-        requestJson(`${API_BASE}/categories`),
-        requestJson(`${API_BASE}/groups`),
-        requestJson(`${API_BASE}/tags`),
-      ]);
-      state.prompts = listResult.prompts || [];
-      state.categories = categoryResult.categories || [];
-      state.groups = groupResult.groups || [];
-      state.tags = tagResult.tags || [];
-      setStatus("");
-    } catch (error) {
-      setStatus(`加载失败：${error.message}`);
-      return;
-    }
-
-    renderCategories();
-    renderTagFilter();
-    renderList();
-  }
-
-  async function saveEditor() {
-    const positive = els.inputPositive.value.trim();
-    const negative = els.inputNegative.value.trim();
-    if (!positive && !negative) {
-      setStatus("提示词内容不能为空");
-      return;
-    }
-
-    const payload = {
-      title: els.inputTitle.value.trim(),
-      category: els.inputCategory.value.trim(),
-      group_name: els.inputGroup.value.trim(),
-      content: positive,
-      negative_content: negative,
-      thumbnail: state.thumbUrl,
-      tags: [...state.editingTags],
-    };
-
-    const editingId = state.editingId;
-    const url = editingId ? `${API_BASE}/prompts/${editingId}` : `${API_BASE}/prompts`;
-    const method = editingId ? "PUT" : "POST";
-
-    els.save.disabled = true;
-    try {
-      const result = await requestJson(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const saved = result.prompt;
-      if (saved && state.selectedId === saved.id) {
-        applySelection(saved.id, saved.content, saved.negative_content);
-      }
-      closeEditor();
-      await loadAll();
-    } catch (error) {
-      setStatus(error.message);
-    } finally {
-      els.save.disabled = false;
-    }
-  }
-
-  async function uploadThumbnail(file) {
-    if (!file) return;
-
-    const form = new FormData();
-    form.append("file", file);
-    setStatus("上传中…");
-
-    try {
-      const result = await requestJson(`${API_BASE}/upload`, {
-        method: "POST",
-        body: form,
-      });
-      state.thumbUrl = result.url || "";
-      els.inputThumbUrl.value = state.thumbUrl;
-      renderThumbPreview();
-      setStatus("");
-    } catch (error) {
-      setStatus(error.message);
-    }
-  }
-
-  async function removePrompt(prompt) {
-    const name = (prompt.title || prompt.content || "").slice(0, 16);
-    if (!window.confirm(`确定删除提示词「${name}」？`)) return;
-
-    try {
-      await requestJson(`${API_BASE}/prompts/${prompt.id}`, { method: "DELETE" });
-      if (state.selectedId === prompt.id) applySelection(0, "", "");
-      await loadAll();
-    } catch (error) {
-      setStatus(error.message);
-    }
-  }
-
-  function formatSize(bytes) {
-    const value = Number(bytes) || 0;
-    if (value >= 1024 * 1024) {
-      return `${(value / 1024 / 1024).toFixed(2)} MB`;
-    }
-    return `${(value / 1024).toFixed(1)} KB`;
-  }
-
-  function fillStatRows(container, rows) {
-    container.innerHTML = "";
-    if (!rows.length) {
-      const empty = document.createElement("div");
-      empty.className = "pb-stats-empty";
-      empty.textContent = "暂无";
-      container.appendChild(empty);
-      return;
-    }
-
-    for (const row of rows) {
-      const item = document.createElement("div");
-      item.className = "pb-stat-row";
-      const label = document.createElement("span");
-      label.textContent = row.label;
-      label.title = row.label;
-      const value = document.createElement("span");
-      value.textContent = row.value;
-      item.append(label, value);
-      container.appendChild(item);
-    }
-  }
-
-  function renderStats(stats) {
-    els.statsPrompts.textContent = String(stats.prompt_count ?? 0);
-    els.statsCategories.textContent = String(stats.category_count ?? 0);
-    els.statsGroups.textContent = String(stats.group_count ?? 0);
-    els.statsTags.textContent = String(stats.tag_count ?? 0);
-    els.statsThumbs.textContent = `${stats.thumbnail_count ?? 0} 张 / ${formatSize(
-      stats.thumbnail_bytes
-    )}`;
-    els.statsDb.textContent = formatSize(stats.db_bytes);
-    els.statsOrphans.textContent = `${stats.orphan_count ?? 0} 张 / ${formatSize(
-      stats.orphan_bytes
-    )}`;
-
-    fillStatRows(
-      els.statsCatsList,
-      (stats.categories || []).map((item) => ({
-        label: item.category,
-        value: String(item.count),
-      }))
-    );
-    fillStatRows(
-      els.statsGroupsList,
-      (stats.groups || []).map((item) => ({
-        label: `${item.category} / ${item.name}`,
-        value: String(item.count),
-      }))
-    );
-    fillStatRows(
-      els.statsTagsList,
-      (stats.tags || []).map((item) => ({
-        label: item.name,
-        value: String(item.count),
-      }))
-    );
-  }
-
-  function showStatsMessage(message, isError = false) {
-    els.statsMessage.textContent = message || "";
-    els.statsMessage.title = message || "";
-    els.statsMessage.classList.toggle("pb-error", Boolean(message) && isError);
-  }
-
-  async function loadStats() {
-    const stats = await requestJson(`${API_BASE}/stats`);
-    renderStats(stats);
-    return stats;
-  }
-
-  async function openStats() {
-    els.stats.hidden = false;
-    showStatsMessage("");
-    try {
-      await loadStats();
-    } catch (error) {
-      showStatsMessage(`加载失败：${error.message}`, true);
-    }
-  }
-
-  function closeStats() {
-    els.stats.hidden = true;
-    showStatsMessage("");
-  }
-
-  function showPreviewMessage(message, isError = false) {
-    els.previewMessage.textContent = message || "";
-    els.previewMessage.title = message || "";
-    els.previewMessage.classList.toggle("pb-error", Boolean(message) && isError);
-  }
-
-  function openPreview(prompt) {
-    state.previewPrompt = prompt;
-    els.previewTitle.textContent = prompt.title || "(无标题)";
-    els.previewTags.innerHTML = "";
-    for (const tag of prompt.tags || []) {
-      els.previewTags.appendChild(buildTagChip(tag));
-    }
-    els.previewPositive.value = prompt.content || "";
-    els.previewNegative.value = prompt.negative_content || "";
-    showPreviewMessage("");
-    els.preview.hidden = false;
-  }
-
-  function closePreview() {
-    els.preview.hidden = true;
-    state.previewPrompt = null;
-    showPreviewMessage("");
-  }
-
-  async function copyPreviewText(element, label) {
-    const text = element.value;
-    if (!text.trim()) {
-      showPreviewMessage(`${label}没有内容`, true);
-      return;
-    }
-
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        element.select();
-        document.execCommand("copy");
-      }
-      showPreviewMessage(`已复制${label}`);
-    } catch (error) {
-      showPreviewMessage("复制失败", true);
-    }
-  }
-
-  async function savePreview() {
-    const prompt = state.previewPrompt;
-    if (!prompt) return;
-
-    const positive = els.previewPositive.value.trim();
-    const negative = els.previewNegative.value.trim();
-    if (!positive && !negative) {
-      showPreviewMessage("提示词内容不能为空", true);
-      return;
-    }
-
-    els.previewSave.disabled = true;
-    try {
-      const result = await requestJson(`${API_BASE}/prompts/${prompt.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: prompt.title,
-          category: prompt.category,
-          group_name: prompt.group_name || "",
-          content: positive,
-          negative_content: negative,
-          thumbnail: prompt.thumbnail,
-          tags: prompt.tags || [],
+      results = await Promise.all([
+        listPrompts({
+          keyword: state.keyword,
+          category: state.category,
+          tags: state.selectedTags,
+          sort: state.sort,
+          groupId: state.groupFilter,
         }),
-      });
-      const saved = result.prompt;
-      state.previewPrompt = saved;
-      els.previewTitle.textContent = saved.title || "(无标题)";
-      if (Number(state.selectedId) === saved.id) {
-        applySelection(saved.id, saved.content, saved.negative_content);
-      }
-      showPreviewMessage("已保存");
-      await loadAll();
+        getCategories(),
+        getGroups(),
+        getTags(),
+      ]);
     } catch (error) {
-      showPreviewMessage(error.message, true);
-    } finally {
-      els.previewSave.disabled = false;
+      if (seq === loadAllSeq) setStatus(`加载失败：${error.message}`);
+      return;
     }
+    if (seq !== loadAllSeq) return;
+
+    const [listResult, categoryResult, groupResult, tagResult] = results;
+    state.prompts = listResult.prompts || [];
+    state.categories = categoryResult.categories || [];
+    state.groups = groupResult.groups || [];
+    state.tags = tagResult.tags || [];
+    ctx.applyDefaultCollapse();
+    setStatus("");
+
+    ctx.renderGroupFilter();
+    ctx.renderTagFilter();
+    ctx.renderList();
+    ctx.expandSelectedSection();
   }
 
   function findSelectedCard() {
@@ -1273,26 +469,15 @@ function setupNode(node) {
     return els.list.querySelector(`.pb-card[data-id="${id}"]`);
   }
 
-  function expandGroupOf(card) {
-    const group = card.closest(".pb-group");
-    if (!group) return;
-
-    const key = group.dataset.key;
-    if (key) state.collapsed.delete(key);
-    const body = group.querySelector(".pb-group-body");
-    if (body) body.hidden = false;
-    const arrow = group.querySelector(".pb-group-arrow");
-    if (arrow) arrow.textContent = "▾";
-  }
-
   async function locateSelected() {
-    if (!Number(state.selectedId)) {
+    const id = Number(state.selectedId) || 0;
+    if (!id) {
       return;
     }
 
-    let card = findSelectedCard();
+    let prompt = state.prompts.find((item) => Number(item.id) === id);
     if (
-      !card &&
+      !prompt &&
       (state.keyword || state.category || state.selectedTags.length)
     ) {
       state.keyword = "";
@@ -1300,26 +485,358 @@ function setupNode(node) {
       state.selectedTags = [];
       els.search.value = "";
       await loadAll();
-      card = findSelectedCard();
+      prompt = state.prompts.find((item) => Number(item.id) === id);
     }
 
+    if (!prompt) {
+      setStatus("当前提示词不在列表中");
+      return;
+    }
+
+    ctx.expandSelectedSection();
+
+    const card = findSelectedCard();
     if (!card) {
       setStatus("当前提示词不在列表中");
       return;
     }
 
-    expandGroupOf(card);
     setStatus("");
 
     const listRect = els.list.getBoundingClientRect();
     const cardRect = card.getBoundingClientRect();
+    // rect 是屏幕像素，随画布缩放失真；scrollTop 是布局像素。
+    // 用 offsetHeight（不受 transform 影响）反推缩放比做校正，否则缩放级别下要点多次才能收敛到位
+    const scale =
+      (els.list.offsetHeight && listRect.height / els.list.offsetHeight) || 1;
+    const delta = (cardRect.top - listRect.top) / scale;
     els.list.scrollTop +=
-      cardRect.top -
-      listRect.top -
-      (els.list.clientHeight - cardRect.height) / 2;
+      delta - (els.list.clientHeight - card.offsetHeight) / 2;
 
     card.classList.add("pb-locate");
     window.setTimeout(() => card.classList.remove("pb-locate"), 1200);
+  }
+
+  // ---- 生成图自动回填缩略图 ----
+  // 监听 ComfyUI 的 executed 事件：一批图生成完后自动回填缩略图
+  // 普通输出模式只回填当前激活子项；连接了 list 输出时按子项顺序逐个回填
+  const handledPromptIds = new Set();
+  let backfillQueue = Promise.resolve();
+  // list 模式下同一轮运行可能由循环/子图逐项触发多次 executed，
+  // 只认首个保存节点（display_node 相同）的事件，避免多个保存节点重复回填
+  let listRunPromptId = null;
+  let listRunBaseNode = null;
+  let listRunEventIndex = 0;
+
+  function enqueueBackfill(task) {
+    backfillQueue = backfillQueue.then(task).catch(() => {});
+  }
+
+  async function uploadGeneratedImage(info) {
+    const params = new URLSearchParams({
+      filename: info.filename,
+      subfolder: info.subfolder || "",
+      type: info.type || "output",
+    });
+    const response = await comfyApi.fetchApi(`/view?${params}`);
+    if (!response.ok) return "";
+    const blob = await response.blob();
+    const file = new File([blob], info.filename, {
+      type: blob.type || "image/png",
+    });
+    const result = await uploadImage(file);
+    return String(result?.url || "").trim();
+  }
+
+  async function backfillListThumbnails(
+    targetId,
+    prompt,
+    images,
+    expanded,
+    eventIndex
+  ) {
+    const detail = (await getPrompt(targetId)).prompt;
+    const variants = Array.isArray(detail?.variants) ? detail.variants : [];
+    if (!variants.length) return;
+
+    let activeChanged = false;
+    // 每个子项单独一次 executed 的情况：
+    // 1) 循环/子图展开（如 43.0.0.0_55）
+    // 2) 列表输出直接驱动下游节点，ComfyUI 按列表项拆成多次执行
+    const perItem = expanded || images.length < variants.length;
+    if (perItem) {
+      // 事件顺序对应子项顺序；已有缩略图的子项直接跳过，不能把后面的图错填到它上面
+      const index = eventIndex;
+      if (index < 0 || index >= variants.length) return;
+      if (String(variants[index]?.thumbnail || "").trim()) return;
+      const url = await uploadGeneratedImage(images[0]);
+      if (!url) return;
+      const updated = await setPromptThumbnail(targetId, url, index);
+      if (index === Number(prompt.active_index || 0)) {
+        prompt.thumbnail = updated?.prompt?.thumbnail || url;
+        activeChanged = true;
+      }
+    } else {
+      // 单次 executed 包含整个列表的生成图，每个子项取对应批次的第 1 张；
+      // 列表输出包含所有子项，映射按完整子项顺序计算，已有缩略图的跳过
+      const step = Math.max(1, Math.floor(images.length / variants.length));
+      for (let index = 0; index < variants.length; index += 1) {
+        if (String(variants[index]?.thumbnail || "").trim()) continue;
+        const info = images[index * step];
+        if (!info) continue;
+        const url = await uploadGeneratedImage(info);
+        if (!url) continue;
+        const updated = await setPromptThumbnail(targetId, url, index);
+        if (index === Number(prompt.active_index || 0)) {
+          prompt.thumbnail = updated?.prompt?.thumbnail || url;
+          activeChanged = true;
+        }
+      }
+    }
+    if (activeChanged) ctx.renderList();
+  }
+
+  async function backfillSingleThumbnail(targetId, prompt, images) {
+    if (String(prompt.thumbnail || "").trim()) return;
+    const url = await uploadGeneratedImage(images[0]);
+    if (!url) return;
+    // 异步等待期间用户可能已手动设置了缩略图，回填前再确认一次
+    if (String(prompt.thumbnail || "").trim()) return;
+
+    const updated = await setPromptThumbnail(targetId, url);
+    prompt.thumbnail = updated?.prompt?.thumbnail || url;
+    ctx.renderList();
+  }
+
+  async function backfillThumbnail(images, info) {
+    const targetId = Number(info.targetId) || 0;
+    if (!targetId) return;
+    // 本地列表里找不到（被筛选条件排除）时无法判断它有没有缩略图，保守跳过
+    const prompt = state.prompts.find((item) => Number(item.id) === targetId);
+    if (!prompt) return;
+    const validImages = images.filter((item) => item && item.filename);
+    if (!validImages.length) return;
+
+    if (!info.listMode) {
+      await backfillSingleThumbnail(targetId, prompt, validImages);
+      return;
+    }
+
+    const promptId = info.promptId || "__default__";
+    const rawNode = String(info.node || "");
+    let baseNode = String(info.displayNode || rawNode);
+    // 循环/子图展开节点形如 43.0.0.0_55，其基础保存节点是末尾的 55
+    if (/^\d+(?:\.\d+)+_\d+$/.test(rawNode)) {
+      baseNode = rawNode.slice(rawNode.lastIndexOf("_") + 1);
+    }
+    if (promptId !== listRunPromptId) {
+      listRunPromptId = promptId;
+      listRunBaseNode = baseNode;
+      listRunEventIndex = 0;
+    } else if (baseNode && listRunBaseNode && baseNode !== listRunBaseNode) {
+      return;
+    }
+    const eventIndex = listRunEventIndex;
+    listRunEventIndex += 1;
+    await backfillListThumbnails(
+      targetId,
+      prompt,
+      validImages,
+      info.expanded,
+      eventIndex
+    );
+  }
+
+  function onExecuted(event) {
+    if (!state.autoThumb) return;
+    // 节点被禁用或旁路时，其选中的提示词并未参与本次生成，不回填
+    if (DISABLED_MODES.has(Number(node.mode) || 0)) return;
+    const detail = event?.detail;
+    // 动画类保存节点（如 VHS）的产物在 gifs 键下，结构同为 {filename, subfolder, type}
+    const output = detail?.output || {};
+    const images = output.images || output.gifs;
+    if (!Array.isArray(images) || !images.length) return;
+    const targetId = Number(state.selectedId) || 0;
+    if (!targetId) return;
+    const listMode = readListOutputsEnabled();
+    const promptId = detail.prompt_id;
+    // 普通输出模式下同一次队列运行里多个保存节点会各发一次 executed，
+    // 按 prompt_id 只处理首次；list 模式下循环/子图每项都会发一次，需要逐次处理
+    if (!listMode && promptId) {
+      if (handledPromptIds.has(promptId)) return;
+      // 集合定期修剪，避免长时间运行无限增长
+      if (handledPromptIds.size > 50) handledPromptIds.clear();
+      handledPromptIds.add(promptId);
+    }
+    const nodeText = String(detail.node || "");
+    const info = {
+      listMode,
+      targetId,
+      promptId,
+      node: detail.node,
+      displayNode: detail.display_node,
+      expanded: Boolean(
+        nodeText &&
+          ((detail.display_node &&
+            nodeText !== String(detail.display_node)) ||
+            /^\d+(?:\.\d+)+_\d+$/.test(nodeText))
+      ),
+    };
+    enqueueBackfill(() => backfillThumbnail(images, info));
+  }
+
+  comfyApi.addEventListener("executed", onExecuted);
+
+  // 节点被禁用（2）或旁路（4）时，面板跟随变暗
+  const DISABLED_MODES = new Set([2, 4]);
+  let lastNodeMode;
+
+  function syncDisabledState() {
+    const mode = Number(node.mode) || 0;
+    if (mode === lastNodeMode) return;
+    lastNodeMode = mode;
+    // Nodes 2.0 下 ComfyUI 会给整个节点统一降低不透明度，这里不再重复处理
+    root.classList.toggle(
+      "pb-disabled",
+      !isVueNodesMode() && DISABLED_MODES.has(mode)
+    );
+  }
+
+  // Nodes 2.0（Vue 节点）下节点高度由内容撑开，需要把面板高度限制在节点高度内
+  let lastVueMode;
+
+  function isVueNodesMode() {
+    if (root.closest("[data-node-id]")) return true;
+    try {
+      const value = app.extensionManager?.setting?.get?.("Comfy.VueNodes.Enabled");
+      if (typeof value === "boolean") return value;
+    } catch {
+      // 忽略旧版本不支持该 API 的情况
+    }
+    try {
+      return Boolean(
+        app.ui?.settings?.getSettingValue?.("Comfy.VueNodes.Enabled")
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function applyTheme(light) {
+    root.classList.toggle("pb-light", light);
+    renderer.hoverPreview.classList.toggle("pb-light", light);
+  }
+
+  function syncPanelLayout() {
+    const vue = isVueNodesMode();
+    if (vue === lastVueMode) return;
+    lastVueMode = vue;
+    root.classList.toggle("pb-vue-node", vue);
+    // 渲染模式切换后重新评估禁用样式
+    lastNodeMode = undefined;
+    syncVueOffset();
+  }
+
+  // 测量缓存：切换工作流标签时 Vue 节点会销毁重建（重挂载），新元素内部的
+  // 插槽行、面板位置是分帧稳定的。lastNodeEl 用于识别重挂载，元素更换后
+  // 预约两帧再重测，等布局稳定；lastOffsetPx 缓存顶部偏移实测值，供下方
+  // MutationObserver 在样式被前端重写时补回。
+  let lastNodeEl = null;
+  let lastOffsetPx = 0;
+  // --pb-node-h 只是首帧兜底（前端尚未提供 --node-height 时避免面板闪缩）。
+  // 内联的 --pb-node-h 优先级高于样式表里的 var(--node-height) 缺省值，
+  // 若在标签页隐藏期间（读不到 --node-height）写下它，切回时会盖住真实高度，
+  // 面板矮一截、底部边距跳变，要等下次同步移除才恢复。
+  // 所以一旦见过真实的 --node-height，就永远不再写兜底值。
+  let sawComfyHeight = false;
+
+  // 前端重挂载（切换工作流标签）时会重写面板元素的行内样式，实测
+  // --pb-vue-offset 被一并清掉，面板在下次重测前失去顶部预留（跳变）。
+  // MutationObserver 在同一任务的微任务阶段（浏览器下一次绘制之前）
+  // 用缓存值补回，再预约完整重测兜底。我们自己写入变量也会触发回调，
+  // 此时变量仍在，直接返回，不会循环。
+  const styleObserver = new MutationObserver(() => {
+    if (!root.classList.contains("pb-vue-node")) return;
+    if (root.style.getPropertyValue("--pb-vue-offset")) return;
+    if (lastOffsetPx) {
+      root.style.setProperty("--pb-vue-offset", `${lastOffsetPx}px`);
+    }
+    scheduleVueOffsetSync();
+    scheduleListScrollRestore();
+  });
+  styleObserver.observe(root, { attributes: true, attributeFilter: ["style"] });
+
+  function syncVueOffset() {
+    if (!root.classList.contains("pb-vue-node")) {
+      root.style.removeProperty("--pb-node-h");
+      return;
+    }
+
+    const nodeEl = root.closest("[data-node-id]");
+
+    // 首帧 ComfyUI 尚未提供 --node-height，先用节点实际高度兜底，避免面板先按最小高度绘制露出灰块
+    const comfyHeight = nodeEl
+      ? getComputedStyle(nodeEl).getPropertyValue("--node-height").trim()
+      : "";
+    if (comfyHeight) {
+      sawComfyHeight = true;
+      root.style.removeProperty("--pb-node-h");
+    } else if (!sawComfyHeight && node.size?.[1]) {
+      root.style.setProperty("--pb-node-h", `${node.size[1]}px`);
+    }
+
+    if (!nodeEl) return;
+
+    // 节点元素更换 = 发生了重挂载（如切回工作流标签）：首帧布局未稳，
+    // 预约两帧后重测；rAF 回调里元素已相同，不会重复预约
+    if (nodeEl !== lastNodeEl) {
+      lastNodeEl = nodeEl;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          syncVueOffset();
+          scheduleListScrollRestore();
+        })
+      );
+    }
+
+    const nodeRect = nodeEl.getBoundingClientRect();
+    const rootRect = root.getBoundingClientRect();
+    if (!nodeRect.height || !rootRect.height) return;
+
+    // 面板顶部到节点顶部的距离包含标题栏、内边距和隐藏控件行，
+    // 除以缩放比例后换算为 CSS 像素，避免画布缩放时偏移失准
+    const scale = nodeEl.offsetHeight
+      ? nodeRect.height / nodeEl.offsetHeight
+      : 1;
+    const topDelta = (rootRect.top - nodeRect.top) / (scale || 1);
+    const offset = Math.min(200, Math.max(24, Math.round(topDelta + 6)));
+    root.style.setProperty("--pb-vue-offset", `${offset}px`);
+    lastOffsetPx = offset;
+    // 顶部偏移变化（首次挂载、字号切换、列表输出开关增删插槽）后，
+    // 同步把节点高度补到新下限，避免面板 CSS min-height 兜底时底边超出节点
+    clampVueNodeHeight();
+  }
+
+  // 节点整体最小高度 = 面板顶部偏移 + 面板最小可用高(380，与 CSS
+  // min-height 一致)。让节点下限与面板布局约束保持一致：
+  // 手动拖到最小高度时，面板恰好 380；切换列表输出增删插槽后偏移增大，
+  // 下限同步增大，节点被顶到新下限。
+  function vueMinNodeHeight() {
+    if (!root.classList.contains("pb-vue-node")) return 0;
+    const offset = parseFloat(root.style.getPropertyValue("--pb-vue-offset")) || 0;
+    // 首次测量完成前不施加限制，避免用错误初值钳制节点
+    if (!offset) return 0;
+    return offset + 380;
+  }
+
+  // 插槽增删导致布局变化后（rAF 重测完偏移），把节点顶到新下限。
+  // 只增不减：用户手动拖大的尺寸不受影响。
+  function clampVueNodeHeight() {
+    const minH = vueMinNodeHeight();
+    if (!minH || !node.size || typeof node.setSize !== "function") return;
+    if (node.size[1] < minH) {
+      node.setSize([node.size[0], minH]);
+    }
   }
 
   let searchTimer = null;
@@ -1331,37 +848,111 @@ function setupNode(node) {
     }, 250);
   });
 
+  // 收起状态下用鼠标点击（典型场景：点原生 X 清空）时，若 focus 同步展开会把 X
+  // 从鼠标下挪走导致清空点不中；先记 pending，等本次点击完成后再展开
+  let searchExpandPending = false;
+  // 自己跟踪焦点状态，不用 document.activeElement（Shadow DOM 下拿到的是宿主元素）
+  let searchFocused = false;
+  // 收起动画进行中若重新聚焦，用 token 作废挂起的收尾，避免展开态被误摘除
+  let searchCollapseToken = 0;
+
+  // 展开搜索框，右边缘刚好对齐排序按钮（随字号与节点宽度自适应）；
+  // 展开态由 pb-expanded 类驱动，宽度从当前像素值平滑过渡到目标值
+  function expandSearch() {
+    searchCollapseToken += 1;
+    const box = els.search.parentElement;
+    const input = els.search;
+    // 过渡起点：当前实际宽度（收起宽，或收起动画进行到一半的中间值）
+    const from = input.offsetWidth || box.offsetWidth;
+    box.classList.add("pb-expanded");
+    const rootRect = root.getBoundingClientRect();
+    const scale = root.offsetWidth ? rootRect.width / root.offsetWidth : 0;
+    if (!scale) return;
+    const boxRect = box.getBoundingClientRect();
+    const sortRect = els.sortBtn.getBoundingClientRect();
+    const target = Math.max((sortRect.right - boxRect.left) / scale, box.offsetWidth);
+    if (Math.abs(target - from) < 1) {
+      input.style.width = `${target}px`;
+      return;
+    }
+    // 先固定到当前像素宽，强制 reflow 后再设目标宽，让 transition 接管中间过程
+    input.style.width = `${from}px`;
+    void input.offsetWidth;
+    input.style.width = `${target}px`;
+  }
+
+  function collapseSearch() {
+    searchExpandPending = false;
+    const box = els.search.parentElement;
+    const input = els.search;
+    if (!box.classList.contains("pb-expanded")) return;
+    const token = ++searchCollapseToken;
+    // 先过渡到收起槽位的像素宽；结束后再摘除展开态，交还 CSS 的 100% 宽度
+    input.style.width = `${box.offsetWidth}px`;
+    const finish = () => {
+      input.removeEventListener("transitionend", onEnd);
+      if (token !== searchCollapseToken) return;
+      box.classList.remove("pb-expanded");
+      input.style.width = "";
+    };
+    const onEnd = (event) => {
+      if (event.propertyName === "width") finish();
+    };
+    input.addEventListener("transitionend", onEnd);
+    // 宽度没变化时不会触发 transitionend，用超时兜底
+    window.setTimeout(finish, 260);
+  }
+
+  els.search.addEventListener("pointerdown", () => {
+    if (!els.search.parentElement.classList.contains("pb-expanded")) {
+      searchExpandPending = true;
+    }
+  });
+
+  function finishSearchExpand() {
+    if (!searchExpandPending) return;
+    searchExpandPending = false;
+    if (searchFocused) expandSearch();
+  }
+
+  // 多个事件兜底，任何一条事件链通路都能完成"点击结束后展开"
+  window.addEventListener("pointerup", finishSearchExpand);
+  window.addEventListener("pointercancel", finishSearchExpand);
+  window.addEventListener("mouseup", finishSearchExpand);
+  els.search.addEventListener("click", finishSearchExpand);
+
+  els.search.addEventListener("focus", () => {
+    searchFocused = true;
+    // 键盘 Tab 聚焦立即展开；鼠标点击等本次点击完成后再展开
+    if (!searchExpandPending) expandSearch();
+  });
+  els.search.addEventListener("blur", () => {
+    searchFocused = false;
+    collapseSearch();
+  });
+
   function closeFilterMenus(except = null) {
-    for (const menu of [els.categoryMenu, els.tagMenu, els.sortMenu]) {
+    for (const menu of [els.groupFilterMenu, els.tagMenu, els.sortMenu]) {
       if (menu !== except) menu.hidden = true;
     }
   }
 
-  els.categoryBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    closeFilterMenus(els.categoryMenu);
-    els.categoryMenu.hidden = !els.categoryMenu.hidden;
-  });
+  const FILTERS = [
+    [els.groupFilterBtn, els.groupFilterMenu],
+    [els.tagBtn, els.tagMenu],
+    [els.sortBtn, els.sortMenu],
+  ];
 
-  els.tagBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    closeFilterMenus(els.tagMenu);
-    els.tagMenu.hidden = !els.tagMenu.hidden;
-  });
-
-  els.sortBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    closeFilterMenus(els.sortMenu);
-    els.sortMenu.hidden = !els.sortMenu.hidden;
-  });
+  for (const [button, menu] of FILTERS) {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeFilterMenus(menu);
+      menu.hidden = !menu.hidden;
+    });
+  }
 
   document.addEventListener("click", (event) => {
-    const filters = [
-      [els.categoryBtn, els.categoryMenu],
-      [els.tagBtn, els.tagMenu],
-      [els.sortBtn, els.sortMenu],
-    ];
-    for (const [button, menu] of filters) {
+    for (const [button, menu] of FILTERS) {
       if (
         !menu.hidden &&
         !button.contains(event.target) &&
@@ -1372,110 +963,9 @@ function setupNode(node) {
     }
   });
 
-  root.addEventListener("click", (event) => {
-    if (
-      !els.categoryMenu.hidden &&
-      !els.categoryBtn.contains(event.target) &&
-      !els.categoryMenu.contains(event.target)
-    ) {
-      els.categoryMenu.hidden = true;
-    }
-    if (
-      !els.tagMenu.hidden &&
-      !els.tagBtn.contains(event.target) &&
-      !els.tagMenu.contains(event.target)
-    ) {
-      els.tagMenu.hidden = true;
-    }
-    if (
-      !els.sortMenu.hidden &&
-      !els.sortBtn.contains(event.target) &&
-      !els.sortMenu.contains(event.target)
-    ) {
-      els.sortMenu.hidden = true;
-    }
-  });
-
-  els.inputCategory.addEventListener("input", () => {
-    const value = els.inputGroup.value.trim();
-    if (!value) return;
-    const category = els.inputCategory.value.trim() || DEFAULT_CATEGORY;
-    const matched = state.groups.some(
-      (group) => group.name === value && group.category === category
-    );
-    const belongsOther = state.groups.some(
-      (group) => group.name === value && group.category !== category
-    );
-    if (!matched && belongsOther) els.inputGroup.value = "";
-  });
+  editor.bindEvents();
 
   els.locate.addEventListener("click", () => locateSelected());
-  els.statsOpen.addEventListener("click", () => openStats());
-  els.statsClose.addEventListener("click", closeStats);
-  els.previewClose.addEventListener("click", closePreview);
-  els.previewCopyPositive.addEventListener("click", () =>
-    copyPreviewText(els.previewPositive, "正向提示词")
-  );
-  els.previewCopyNegative.addEventListener("click", () =>
-    copyPreviewText(els.previewNegative, "负向提示词")
-  );
-  els.previewSave.addEventListener("click", () => savePreview());
-
-  els.statsClean.addEventListener("click", async () => {
-    const ok = window.confirm(
-      "确定清理未被任何提示词或分组引用的缩略图？此操作不可撤销。"
-    );
-    if (!ok) return;
-
-    els.statsClean.disabled = true;
-    try {
-      const result = await requestJson(`${API_BASE}/thumbnails/cleanup`, {
-        method: "POST",
-      });
-      await loadStats();
-      const parts = [];
-      if (result.removed) {
-        parts.push(
-          `已清理 ${result.removed} 张图片，释放 ${formatSize(result.freed_bytes)}`
-        );
-      }
-      if (result.deleted_groups) {
-        parts.push(`删除 ${result.deleted_groups} 个空分组`);
-      }
-      if (result.cleared) {
-        parts.push(`清空 ${result.cleared} 条失效引用`);
-      }
-      showStatsMessage(parts.length ? parts.join("；") : "没有需要清理的内容");
-    } catch (error) {
-      showStatsMessage(error.message, true);
-    } finally {
-      els.statsClean.disabled = false;
-    }
-  });
-  els.add.addEventListener("click", () => openEditor(null));
-  els.cancel.addEventListener("click", closeEditor);
-  els.save.addEventListener("click", saveEditor);
-
-  els.inputThumbUrl.addEventListener("input", () => {
-    state.thumbUrl = els.inputThumbUrl.value.trim();
-    renderThumbPreview();
-  });
-
-  els.inputThumbFile.addEventListener("change", () => {
-    uploadThumbnail(els.inputThumbFile.files?.[0]);
-  });
-
-  els.groupCancel.addEventListener("click", closeGroupEditor);
-  els.groupSave.addEventListener("click", saveGroupEditor);
-
-  els.groupThumbUrl.addEventListener("input", () => {
-    state.groupThumbUrl = els.groupThumbUrl.value.trim();
-    renderGroupThumbPreview();
-  });
-
-  els.groupThumbFile.addEventListener("change", () => {
-    uploadGroupThumbnail(els.groupThumbFile.files?.[0]);
-  });
 
   for (const eventName of [
     "wheel",
@@ -1490,14 +980,17 @@ function setupNode(node) {
   root.addEventListener("keydown", (event) => {
     event.stopPropagation();
     if (event.key === "Escape") {
-      if (!els.preview.hidden) {
-        closePreview();
+      // 确认框在最上层，优先关闭并视为取消，避免其 Promise 悬挂、下层面板先被关掉
+      if (!els.confirm.hidden) {
+        ctx.closeConfirm(false);
+      } else if (!els.preview.hidden) {
+        ctx.closePreview();
       } else if (!els.stats.hidden) {
-        closeStats();
+        ctx.closeStats();
       } else if (!els.groupEditor.hidden) {
-        closeGroupEditor();
+        ctx.closeGroupEditor();
       } else {
-        closeEditor();
+        ctx.closeEditor();
       }
     }
   });
@@ -1507,10 +1000,99 @@ function setupNode(node) {
     hideOnZoom: false,
     getMinHeight: () => 380,
     getMaxHeight: () => 100000,
-    getHeight: () => Math.max(380, (node.size?.[1] ?? 560) - 96),
+    // 节点尺寸未知时先按最小高度绘制，避免刷新恢复工作流时先撑高再缩回
+    getHeight: () => Math.max(380, (node.size?.[1] ?? 0) - 96),
   });
 
-  const MIN_WIDTH = 560;
+  // 鼠标位于节点范围内时拦截滚轮，避免触发 ComfyUI 画布缩放，同时保留内部列表滚动
+  function isPointerInsideNode(event) {
+    const vueNode = root.closest("[data-node-id]");
+    if (vueNode) {
+      const rect = vueNode.getBoundingClientRect();
+      return (
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      );
+    }
+    const rect = root.getBoundingClientRect();
+    const pad = 8;
+    return (
+      event.clientX >= rect.left - pad &&
+      event.clientX <= rect.right + pad &&
+      event.clientY >= rect.top - 40 &&
+      event.clientY <= rect.bottom + pad
+    );
+  }
+
+  function handleWheelCapture(event) {
+    if (isPointerInsideNode(event)) {
+      event.stopPropagation();
+    }
+  }
+
+  window.addEventListener("wheel", handleWheelCapture, {
+    capture: true,
+    passive: true,
+  });
+
+  // 切换 Nodes 2.0 开关不会重建节点，用轻量轮询确保样式能及时切换；
+  // 多个节点实例共享同一个定时器，主题探测由调度器统一提供
+  syncPanelLayout();
+  applyTheme(detectLightTheme());
+  syncVueOffset();
+  // 控件挂载后标题栏高度才可测量，启动阶段逐帧校正，把首帧尺寸偏差压缩到 1~2 帧
+  let vueSyncFrames = 0;
+  function vueSyncBurst() {
+    syncVueOffset();
+    vueSyncFrames += 1;
+    if (vueSyncFrames < 90) window.requestAnimationFrame(vueSyncBurst);
+  }
+  window.requestAnimationFrame(vueSyncBurst);
+  const syncLayout = (light) => {
+    syncPanelLayout();
+    syncDisabledState();
+    applyTheme(light);
+    syncVueOffset();
+    syncSettingsFromStorage();
+    syncListOutputs();
+  };
+  registerLayoutSync(syncLayout);
+
+  const originalOnRemoved = node.onRemoved;
+  node.onRemoved = function () {
+    comfyApi.removeEventListener("executed", onExecuted);
+    window.removeEventListener("wheel", handleWheelCapture, true);
+    window.removeEventListener("pointerup", finishSearchExpand);
+    window.removeEventListener("pointercancel", finishSearchExpand);
+    window.removeEventListener("mouseup", finishSearchExpand);
+    if (vueOffsetRaf) {
+      cancelAnimationFrame(vueOffsetRaf);
+      vueOffsetRaf = 0;
+    }
+    if (listScrollRestoreFrame) {
+      cancelAnimationFrame(listScrollRestoreFrame);
+      listScrollRestoreFrame = 0;
+    }
+    if (listScrollUnlockFrame) {
+      cancelAnimationFrame(listScrollUnlockFrame);
+      listScrollUnlockFrame = 0;
+    }
+    els.list.removeEventListener("scroll", rememberListScroll);
+    styleObserver.disconnect();
+    unregisterLayoutSync(syncLayout);
+    listResizeObserver.disconnect();
+    // hoverPreview 挂在 document.body 上，不随节点一起移除，需要手动清理
+    renderer.hoverPreview.remove();
+    if (tagRelayoutFrame) {
+      window.cancelAnimationFrame(tagRelayoutFrame);
+      tagRelayoutFrame = 0;
+    }
+    return originalOnRemoved?.apply(this, arguments);
+  };
+
+  const MIN_WIDTH = 600;
 
   if (!node.size || node.size[0] < MIN_WIDTH) {
     node.setSize([MIN_WIDTH, 560]);
@@ -1518,6 +1100,17 @@ function setupNode(node) {
 
   node.onResize = function (size) {
     if (size[0] < MIN_WIDTH) size[0] = MIN_WIDTH;
+    // 高度下限与面板布局约束同步钳制：拖到最小高度时节点直接停住，
+    // 不会出现先到位、随后又被撑高的跳变
+    const minH = vueMinNodeHeight();
+    if (minH && size[1] < minH) size[1] = minH;
+  };
+
+  const originalOnAdded = node.onAdded;
+  node.onAdded = function () {
+    const result = originalOnAdded?.apply(this, arguments);
+    syncListOutputs();
+    return result;
   };
 
   const originalOnConfigure = node.onConfigure;
@@ -1527,12 +1120,34 @@ function setupNode(node) {
       node.size[0] = MIN_WIDTH;
     }
     state.selectedId = Number(idWidget?.value || 0) || 0;
-    updateSelectionUI();
+    if (
+      state.prompts.length &&
+      state.collapsedInitialized &&
+      Number(state.selectedId) !== state.collapsedSelectedId
+    ) {
+      state.collapsedInitialized = false;
+      ctx.applyDefaultCollapse();
+      ctx.renderList();
+    }
+    ctx.updateSelectionUI();
+    syncDisabledState();
+    syncPanelLayout();
+    syncVueOffset();
+    syncListOutputs();
     return result;
   };
 
-  renderThumbPreview();
-  renderSort();
+  const originalOnDrawForeground = node.onDrawForeground;
+  node.onDrawForeground = function () {
+    const result = originalOnDrawForeground?.apply(this, arguments);
+    syncDisabledState();
+    syncPanelLayout();
+    return result;
+  };
+
+  ctx.renderSort();
+  syncDisabledState();
+  syncPanelLayout();
   loadAll();
 }
 

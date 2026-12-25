@@ -29,9 +29,9 @@ desktop.ini
 *.log
 *.tmp
 
-# 插件运行时数据（数据库与缩略图存放在 ComfyUI 用户目录，此处兜底）
+# 节点运行时数据（数据库与缩略图存放在 ComfyUI 用户目录，此处兜底）
 PromptBox/
 prompts.db
 prompts.db-wal
 prompts.db-shm
-thumbnails/
+/thumbnails/
