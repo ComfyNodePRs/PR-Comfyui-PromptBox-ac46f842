@@ -26,7 +26,8 @@ def _load_default_prompts() -> list[dict]:
     try:
         with open(DEFAULT_PROMPTS_FILE, "r", encoding="utf-8") as handle:
             data = json.load(handle)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        print(f"[PromptBox] 默认提示词文件加载失败（{DEFAULT_PROMPTS_FILE}）：{exc}")
         return []
     return data if isinstance(data, list) else []
 
